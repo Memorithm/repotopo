@@ -10,6 +10,9 @@ import re
 import shutil
 import subprocess
 import threading
+import json
+import urllib.error
+import urllib.request
 
 OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -82,12 +85,34 @@ def _run(args, cwd=None, token=None):
     return out.stdout
 
 
+def repo_identity(owner, name, token=None, timeout=10):
+    """Immutable identity of a GitHub repository (id, node_id, full name,
+    visibility) from the REST API, or None when it cannot be read (offline,
+    rate limit, private without token). The token, if any, is sent only in
+    the Authorization header of this one request and never stored."""
+    token = token if token is not None else (os.environ.get("REPOTOPO_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN"))
+    req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{name}",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "repotopo",
+                                          "X-GitHub-Api-Version": "2022-11-28"})
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https host
+            data = json.loads(resp.read(1_000_000))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("id"), int):
+        return None
+    return {"id": data["id"], "node_id": data.get("node_id"), "full_name": data.get("full_name"),
+            "private": bool(data.get("private")), "default_branch": data.get("default_branch")}
+
+
 def _lock(key):
     with _locks_guard:
         return _locks.setdefault(key, threading.Lock())
 
 
-def fetch(spec, history_days=120, token=None, progress=None):
+def fetch(spec, history_days=120, token=None, progress=None, repo_id=None):
     """Update the bare clone in the cache and return (path, owner, repo, sha).
 
     History is limited to `history_days` days (at least 50 commits)."""
@@ -98,7 +123,13 @@ def fetch(spec, history_days=120, token=None, progress=None):
     url = f"https://github.com/{owner}/{name}.git"
     since = (datetime.date.today() - datetime.timedelta(days=history_days)).isoformat()
     with _lock(key):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        id_file = os.path.join(path, "repotopo-repo-id")
+        if repo_id is not None and os.path.isdir(path):
+            known = open(id_file).read().strip() if os.path.exists(id_file) else None
+            if known != str(repo_id):
+                # Same name, other repository (renamed then recreated): never reuse its objects.
+                shutil.rmtree(path, ignore_errors=True)
         if not os.path.isdir(path):
             if progress:
                 progress(f"cloning {owner}/{name}")
@@ -111,6 +142,9 @@ def fetch(spec, history_days=120, token=None, progress=None):
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise
             os.replace(tmp, path)
+            if repo_id is not None:
+                with open(id_file, "w") as handle:
+                    handle.write(str(repo_id))
         elif progress:
             progress(f"updating {owner}/{name}")
         want = ref or "HEAD"

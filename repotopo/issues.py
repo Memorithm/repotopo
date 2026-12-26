@@ -153,7 +153,7 @@ def make_issue(key, severity, cat, title, detail, fix, path=None, line=None, nod
     return issue
 
 
-def build(data, act, layers_info, config, overlays, root):
+def build(data, act, layers_info, config, overlays, root, axes=None):
     issues = []
     accepted = config.get("accepted", {})
     recent = act["recent"]
@@ -210,17 +210,32 @@ def build(data, act, layers_info, config, overlays, root):
             where = crate_lib or n["path"]
             fix = (M("issue.orphan.fix_line", where=where, line=n["decl_line"], files=n["files"], loc=n["loc"])
                    if n.get("decl_line") else M("issue.orphan.fix", where=where, files=n["files"], loc=n["loc"]))
+            detail = M("issue.orphan.detail", loc=n["loc"])
+            if n.get("unresolved"):
+                detail = [detail, M("issue.unresolved", n=len(n["unresolved"]),
+                                    refs=", ".join(u["ref"] for u in n["unresolved"][:3]))]
             add(f"orphelin:{nid}", "élevé", "orphan_module", M("issue.orphan.title", id=nid),
-                M("issue.orphan.detail", loc=n["loc"]), fix, path=n["path"], node=nid, links=links, active=act_n)
+                detail, fix, path=n["path"], node=nid, links=links, active=act_n)
         elif st in ("test_seul", "test_ci", "lib_seul"):
             links = linker.suggest(nid)
             sev = "élevé" if act_n else "moyen"
-            users = ", ".join((n["in_test"] or n["in_lib"] + n["in_x"])[:4])
-            consumers = M("issue.island.consumers", users=users) if users else M("issue.island.consumers_unit")
-            detail = [M("issue.island.recent", n=act_n, days=act["days"]), consumers] if act_n else consumers
+            detail = [M("issue.island.recent", n=act_n, days=act["days"])] if act_n else []
+            if n.get("unit_tests"):
+                wfs = ", ".join(f"{w}:{line}" for w, line in n.get("unit_wf_at", [])[:2]) or ", ".join(n.get("unit_wf", [])[:2])
+                detail.append(M("issue.island.unit", n=n["unit_tests"], wf=wfs) if n.get("unit_wf")
+                              else M("issue.island.unit_local", n=n["unit_tests"]))
+            users = ", ".join((n["in_test"] + n.get("in_unit", []) or n["in_lib"] + n["in_x"])[:4])
+            if users:
+                detail.append(M("issue.island.consumers", users=users))
+            elif not n.get("unit_tests"):
+                detail.append(M("issue.island.consumers_unit"))
+            if n.get("unresolved"):
+                detail.append(M("issue.unresolved", n=len(n["unresolved"]),
+                                refs=", ".join(u["ref"] for u in n["unresolved"][:3])))
             add(f"ilot:{nid}", sev, "unwired_island" if st != "lib_seul" else "unreached_module",
                 M("issue.island.title_tests" if st != "lib_seul" else "issue.island.title_dead", id=nid),
-                detail, M("issue.island.fix"), path=n["path"], node=nid, links=links, active=act_n)
+                detail if len(detail) != 1 else detail[0], M("issue.island.fix"), path=n["path"], node=nid,
+                links=links, active=act_n)
         if n["loc"] > config.get("giant_module_loc", 8000):
             add(f"geant:{nid}", "faible", "giant_module", M("issue.giant.title", id=nid, loc=n["loc"]),
                 M("issue.giant.detail"), M("issue.giant.fix"), path=n["path"], node=nid, active=act_n)
@@ -293,9 +308,68 @@ def build(data, act, layers_info, config, overlays, root):
     for i in issues:
         if i["key"] in accepted:
             i["accepted"] = accepted[i["key"]]
-    order = {s: i for i, s in enumerate(SEVERITIES)}
-    issues.sort(key=lambda i: (bool(i.get("accepted")), order[i["severity"]], -i["recent"], i.get("cat", ""), i["key"]))
+    rank(issues, data, axes)
+    issues.sort(key=lambda i: (bool(i.get("accepted")), -i["impact"], i.get("cat", ""), i["key"]))
     return issues
+
+
+SEV_WEIGHT = {"critique": 100, "élevé": 60, "moyen": 30, "faible": 10, "info": 0}
+
+
+def rank(issues, data, axes=None):
+    """Impact of each issue, from what it actually touches rather than from
+    module size alone: severity, product path, entry points and modules that
+    depend on it, recent work, tests invested, and execution receipts.
+    `impact_why` keeps the breakdown so the ranking can be checked."""
+    import math
+    nodes = {n["id"]: n for n in data["nodes"]}
+    rev = {}
+    for a, b, _n in data["edges"]:
+        rev.setdefault(b, set()).add(a)
+    adj = {}
+    for a, b, _n in data["edges"]:
+        adj.setdefault(a, set()).add(b)
+
+    def closure(starts, graph):
+        seen, stack = set(), list(starts)
+        while stack:
+            x = stack.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            stack.extend(graph.get(x, ()))
+        return seen
+
+    entries = {}
+    for t in data["targets"]:
+        if t["kind"] in ("bin", "example") and t.get("status") in ("produit", "workflow"):
+            for m in closure(t["uses"], adj):
+                entries[m] = entries.get(m, 0) + 1
+    for i in issues:
+        n = nodes.get(i.get("node"))
+        why = [["severity", SEV_WEIGHT.get(i["severity"], 0)]]
+        if n:
+            if n["status"] in ("produit", "workflow"):
+                why.append(["product_path", 15])
+            dependents = len(closure(rev.get(n["id"], ()), rev))
+            if dependents:
+                why.append(["dependents", round(5 * math.log2(1 + dependents), 1)])
+            if entries.get(n["id"]):
+                why.append(["entries", round(4 * math.log2(1 + entries[n["id"]]), 1)])
+            if n.get("unit_tests"):
+                why.append(["tests", round(3 * math.log2(1 + n["unit_tests"]), 1)])
+            if n.get("loc"):
+                why.append(["size", round(2 * math.log10(1 + n["loc"]), 1)])
+            ax = (axes or {}).get("nodes", {}).get(n["id"], {})
+            if any(ax.get(k, {}).get("s") == "proven" for k in ("observed", "decision")):
+                why.append(["runs", 10])
+        if i.get("recent"):
+            why.append(["recent", round(8 * math.log2(1 + i["recent"]), 1)])
+        # Context counts fully for defects, little for advice (size, info).
+        scale = {"critique": 1, "élevé": 1, "moyen": 0.8, "faible": 0.3, "info": 0.1}.get(i["severity"], 1)
+        why = [why[0]] + [[k, round(v * scale, 1)] for k, v in why[1:]]
+        i["impact"] = round(sum(v for _, v in why), 1)
+        i["impact_why"] = why
 
 
 def global_prompt(head, issues, diff, layers_info, repo, rules=None, lang="en"):

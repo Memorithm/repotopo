@@ -82,7 +82,7 @@ applyStatic();picker(document.getElementById('langSel'));
 document.getElementById('title').innerHTML=L('ui.shell.title',{b:'<b>'+L('ui.shell.title_b')+'</b>'});
 document.getElementById('weeks').innerHTML=[0,4,8,12,26].map(w=>`<option value="${w}"${w===8?' selected':''}>${w?L('ui.shell.weeks',{n:w}):L('ui.shell.no_history')}</option>`).join('');
 document.getElementById('foot').innerHTML=L('ui.shell.foot',{token:'<code>GITHUB_TOKEN</code>',cmd:'<code>python3 -m repotopo serve</code>'});
-const STATE={queued:'ui.job.queued',starting:'ui.job.starting',done:'ui.job.done',failed:'ui.job.failed'};
+const STATE={queued:'ui.job.queued',starting:'ui.job.starting',done:'ui.job.done',failed:'ui.job.failed',cancelled:'ui.job.cancelled'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const H={'Content-Type':'application/json','X-Repotopo':'1'};
@@ -97,10 +97,11 @@ async function cards(){
  document.querySelectorAll('.card').forEach(c=>c.onclick=()=>open(c.dataset.id));
 }
 function watch(jid,label){
- const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">${esc(L('ui.job.queued'))}</span><span class="bar"><i></i></span>`;$('jobs').prepend(el);
+ const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">${esc(L('ui.job.queued'))}</span><span class="bar"><i></i></span><button type="button" class="cancel">${esc(L('ui.job.cancel'))}</button>`;$('jobs').prepend(el);
+ el.querySelector('.cancel').onclick=()=>post('/api/jobs/'+jid+'/cancel',{}).catch(()=>{});
  const tick=async()=>{const j=await (await fetch('/api/jobs/'+jid)).json();el.querySelector('.k').textContent=j.error||(STATE[j.state]?L(STATE[j.state]):j.state);
   if(j.state==='done'){el.remove();await cards();if(j.result)open(j.result.id);return;}
-  if(j.state==='failed'){el.classList.add('err');el.querySelector('.bar').remove();return;}
+  if(j.state==='failed'||j.state==='cancelled'){el.classList.add('err');el.querySelector('.bar').remove();el.querySelector('.cancel').remove();return;}
   setTimeout(tick,1200);};
  tick();
 }
@@ -108,7 +109,7 @@ $('f').onsubmit=async e=>{e.preventDefault();const repo=$('repo').value.trim();i
  try{const j=await post('/api/analyze',{repo,weeks:+$('weeks').value,force:$('force').checked});watch(j.job,repo);}catch(err){alert(err.message);}finally{$('go').disabled=false;}};
 $('fc').onsubmit=async e=>{e.preventDefault();try{const j=await post('/api/compare',{base:$('cbase').value.trim(),head:$('chead').value.trim()});watch(j.job,L('ui.shell.comparing',{head:$('chead').value.trim()}));}catch(err){alert(err.message);}};
 cards();
-fetch('/api/jobs').then(r=>r.json()).then(js=>js.filter(j=>!['done','failed'].includes(j.state)).forEach(j=>watch(j.id,j.args.repo||j.args.head)));
+fetch('/api/jobs').then(r=>r.json()).then(js=>js.filter(j=>!['done','failed','cancelled'].includes(j.state)).forEach(j=>watch(j.id,j.args.repo||j.args.head)));
 </script>
 </body>
 </html>

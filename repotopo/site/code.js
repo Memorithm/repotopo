@@ -1,6 +1,15 @@
 /* Module graph (Cytoscape + fCoSE), from window.TOPO.graph. */
 window.initCode=function(focusId){
-const T=window.TOPO,G=T.graph,U=window.TOPO_UI,{$,esc,css,ghA,ST,SEV,md,L}=U;
+const T=window.TOPO,G=T.graph,U=window.TOPO_UI,{$,esc,css,ghA,ST,SEV,md,L,EV,axisOf,evChip}=U;
+const R=window.I18N.render;
+function axesList(kind,id){return `<table class="axes">${EV.AXES.map(a=>{const x=axisOf(kind,id,a),ref=x.ref||{};return `<tr><th>${esc(L('ev.axis.'+a))}</th><td>${evChip(x.s)}</td><td>${esc(R(x.why||{k:`ev.${a}.none`}))}${ref.path?'<br>'+ghA(ref.path,ref.line):''}</td></tr>`;}).join('')}</table>`;}
+function edgeShow(e){
+ const id=e.id(),[a,b]=[e.source().id(),e.target().id()],key=a+'>'+b,inf=(G.edge_info||{})[key];clear();
+ cy.elements().addClass('dim');e.removeClass('dim').addClass('hl');e.connectedNodes().removeClass('dim').addClass('hl');
+ $('info').innerHTML=`<h3><code>${esc(a.split('::').pop())}</code> → <code>${esc(b.split('::').pop())}</code></h3><p class="k">${esc(a)} → ${esc(b)}</p>
+ ${inf?`<p>${L('ui.paths.code')} ${ghA(inf[0],inf[1])} <span class="k">(${esc(L('ev.how.'+(inf[2]||'path')))})</span></p>`:`<p class="k">${L('ui.paths.no_line')}</p>`}${axesList('edges',key)}
+ <p><button data-paths-edge="${esc(b)}" data-paths="${esc(b)}">${L('ui.issue.see_paths')}</button></p>`;
+}
 const COL=Object.fromEntries(Object.entries(ST).map(([k,v])=>[k,css(v[1])]));
 const fmt=n=>n>=10000?Math.round(n/1000)+'k':Number(n).toLocaleString(window.I18N.locale);
 const byId=Object.fromEntries(G.nodes.map(n=>[n.id,n]));
@@ -52,7 +61,7 @@ function layout(){return view==='crate'?{name:'concentric',concentric:n=>n.degre
 function build(){
  if(cy)cy.destroy();$('cy').innerHTML='';
  cy=cytoscape({container:$('cy'),elements:elements(),style:style(),layout:layout(),wheelSensitivity:.25,minZoom:.05,maxZoom:4});
- cy.on('tap','node',e=>show(e.target));cy.on('tap',e=>{if(e.target===cy)clear();});
+ cy.on('tap','node',e=>show(e.target));cy.on('tap','edge',e=>{if(!e.target.hasClass('sug'))edgeShow(e.target);});cy.on('tap',e=>{if(e.target===cy)clear();});
  applyFilter();
 }
 function applyFilter(){
@@ -78,7 +87,9 @@ function show(n){
  info.innerHTML=`<h3>${esc(d.name)}</h3><p><span class="tag" style="background:${COL[d.status]}">${esc(ST[d.status][0])}</span> <span class="k">${esc(d.crate)}</span></p><p>${ghA(d.path)}<br>${L('ui.code.mod_line',{loc:fmt(d.loc),c:d.loc,files:d.files,fan_in:d.fan_in,fan_out:d.fan_out})}${recent[id]?` · <b>${L('ui.issue.recent',{n:recent[id]})}</b>`:''}</p>
  ${iss.length?`<p class="k">${L('ui.layer.issues')}</p><ul>${iss.map(i=>`<li>${SEV[i.severity][2]} ${md(i.title)}<br><span class="k">${md(i.fix)}</span></li>`).join('')}</ul>`:''}
  ${sugg.length?`<p class="k">${L('ui.code.links')}</p><ul>${sugg.map(l=>`<li>${md(l.label)} <span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></li>`).join('')}</ul>`:''}
- <p class="k">${L('ui.code.users')}</p>${list([...d.in_lib,...d.in_x])}<p class="k">${L('ui.code.bins')}</p>${list([...d.in_bin,...d.in_ex])}<p class="k">${L('ui.g3.tests')}</p>${list(d.in_test)}${d.wf.length?`<p class="k">${L('ui.code.wf_tests')}</p>${list(d.wf)}`:''}${d.items.length?`<p class="k">${L('ui.code.items')}</p><p>${d.items.slice(0,14).map(x=>`<code>${esc(x)}</code>`).join(' ')}</p>`:''}`;
+ <details><summary>${L('ui.code.evidence')}</summary>${axesList('nodes',id)}</details>
+ ${d.unit_tests?`<p>${L('ui.paths.tests_n',{n:d.unit_tests,ign:d.ignored_tests||0})}${d.unit_wf&&d.unit_wf.length?' · '+esc(d.unit_wf.join(', ')):''}</p>`:''}
+ <p class="k">${L('ui.code.users')}</p>${list([...d.in_lib,...d.in_x])}<p class="k">${L('ui.code.bins')}</p>${list([...d.in_bin,...d.in_ex])}<p class="k">${L('ui.g3.tests')}</p>${list([...d.in_test,...(d.in_unit||[])])}${d.wf.length?`<p class="k">${L('ui.code.wf_tests')}</p>${list(d.wf)}`:''}${d.items.length?`<p class="k">${L('ui.code.items')}</p><p>${d.items.slice(0,14).map(x=>`<code>${esc(x)}</code>`).join(' ')}</p>`:''}`;
 }
 function focus(id){
  if(!cy)return;if(view!=='mod'){setView('mod');}
