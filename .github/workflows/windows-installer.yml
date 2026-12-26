@@ -1,0 +1,108 @@
+name: windows-installer
+
+# Builds RepoTopo-Setup.exe (self-contained: embeddable Python + MinGit),
+# installs it silently and runs an analysis with the installed copy only.
+# A manual run on main with `release` publishes it as a GitHub release asset.
+
+on:
+  pull_request:
+    paths: ["packaging/windows/**", "repotopo/**", ".github/workflows/windows-installer.yml"]
+  push:
+    branches: [main]
+    paths: ["packaging/windows/**", "repotopo/**", ".github/workflows/windows-installer.yml"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish the installer as release v<version> (main only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Assemble (pinned, checksummed downloads)
+        shell: pwsh
+        run: ./packaging/windows/build.ps1
+      - name: Compile the installer (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $version = (Select-String -Path repotopo/__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" packaging/windows/repotopo.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          (Get-FileHash -Algorithm SHA256 dist/RepoTopo-Setup.exe).Hash.ToLower() + '  RepoTopo-Setup.exe' |
+            Set-Content -Encoding ascii dist/RepoTopo-Setup.exe.sha256
+          Get-Content dist/RepoTopo-Setup.exe.sha256
+      - name: Silent install, then analyze with the installed copy only
+        shell: pwsh
+        run: |
+          Start-Process dist/RepoTopo-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=addtopath' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\RepoTopo'
+          # No system Python or Git: only what the installer brought.
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$app\repotopo.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw 'installed command failed' }
+          Set-Location $env:RUNNER_TEMP
+          & "$app\repotopo.cmd" local $env:GITHUB_WORKSPACE --repo acme/demo --weeks 0 --offline --out out
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (-not (($userPath -split ';') -contains $app)) { throw 'not added to the user PATH' }
+          # Uninstall removes exactly that PATH entry and keeps a look-alike one.
+          $decoy = "$app\bin"
+          [Environment]::SetEnvironmentVariable('Path', "$decoy;$userPath", 'User')
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep -Seconds 3
+          $after = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          if ($after -contains $app) { throw 'install folder left on the user PATH' }
+          if (-not ($after -contains $decoy)) { throw 'uninstall damaged another PATH entry' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RepoTopo-Setup
+          path: dist/
+          retention-days: 30
+
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: RepoTopo-Setup
+          path: dist
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          version=$(curl -fsSL "https://raw.githubusercontent.com/${REPO}/${SHA}/repotopo/__init__.py" | sed -n 's/^__version__ = "\(.*\)"/\1/p')
+          tag="v${version}"
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/RepoTopo-Setup.exe dist/RepoTopo-Setup.exe.sha256 --clobber --repo "$REPO"
+          else
+            gh release create "$tag" dist/RepoTopo-Setup.exe dist/RepoTopo-Setup.exe.sha256 --repo "$REPO" \
+              --target "$SHA" --title "RepoTopo ${version}" \
+              --notes "Windows installer (self-contained: Python and Git included, no administrator rights). Download RepoTopo-Setup.exe and run it."
+          fi

@@ -54,6 +54,17 @@ jobs:
           repotopo --version
           cd "$RUNNER_TEMP" && repotopo local "$GITHUB_WORKSPACE" --repo acme/demo --weeks 0 --offline --out out
           test -s out/index.html
+      - name: install.ps1 (Windows PowerShell 5.1, as with irm | iex)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          REPOTOPO_SOURCE: ${{ github.workspace }}
+        run: |
+          # A py launcher without any Python must not stop the installer.
+          $ErrorActionPreference = 'Stop'
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          repotopo --version
+          if ($LASTEXITCODE -ne 0) { throw 'repotopo not on PATH' }
       - name: install.ps1
         if: runner.os == 'Windows'
         shell: pwsh

@@ -13,7 +13,15 @@ executed (static reading, bare clone without hooks or submodules).
 
 ## Install
 
-One command, no administrator rights, no dependency (Python 3.11+ and git
+**Windows 10/11**: download
+[RepoTopo-Setup.exe](https://github.com/Memorithm/repotopo/releases/latest/download/RepoTopo-Setup.exe)
+and run it. It brings its own Python and Git, needs no administrator rights,
+and adds a *RepoTopo* shortcut (Start menu, optionally desktop) that opens the
+window in your browser. The installer is not code-signed yet: if SmartScreen
+warns, choose *More info* then *Run anyway*; its SHA-256 is published next to
+it.
+
+From a terminal, one command, no administrator rights, no dependency (Python 3.11+ and git
 are needed):
 
 ```bash
