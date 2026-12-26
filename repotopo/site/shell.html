@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>repotopo — analyse de dépôts</title>
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#241629;--bg3:#160d1a;--line:#3a2840;--ink:#f6eff8;--mute:#bfaec8;--rose:#ff8fa3;--ok:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",system-ui,sans-serif}
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line);background:radial-gradient(1200px 400px at 70% -10%,#3b2645 0,transparent 60%),var(--bg3)}
+.hero svg.orbit{position:absolute;right:-80px;top:-60px;width:520px;height:520px;opacity:.55;pointer-events:none}
+.orbit g{transform-origin:260px 260px;animation:spin 60s linear infinite}.orbit g.b{animation-duration:90s;animation-direction:reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{opacity:.25}}
+.orbit circle.p{animation:pulse 2.4s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.orbit g,.orbit circle.p{animation:none}}
+.in{max-width:1180px;margin:0 auto;padding:0 20px;position:relative}
+h1{font:300 clamp(28px,4vw,44px)/1.1 "Inter Tight",Inter,system-ui,sans-serif;margin:36px 0 8px}
+h1 b{font-weight:600;color:var(--rose)}
+h2{font:500 21px/1.2 "Inter Tight",Inter,system-ui,sans-serif;margin:26px 0 10px}
+.sub{color:var(--mute);max-width:70ch;margin:0 0 18px}
+form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 30px}
+input,button,select{font:inherit;color:var(--ink);background:var(--bg2);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:8px 14px}
+input#repo{flex:1 1 380px;font-size:17px}
+button{cursor:pointer}button.primary{background:var(--rose);color:#160d1a;border-color:var(--rose);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.k{color:var(--mute);font-size:14px}
+.jobs{display:grid;gap:8px;margin:0 0 10px}
+.job{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;gap:12px;align-items:center}
+.job .bar{flex:1;height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.job .bar i{display:block;height:100%;width:40%;background:var(--rose);border-radius:99px;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+.job.err{border-color:var(--bad)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;gap:12px;align-items:center;text-align:left;color:var(--ink);font:inherit;min-height:0}
+.card:hover,.card[aria-current=true]{border-color:#8f7aa8;background:#2d1c33}
+.ring{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:600 17px/1 "Inter Tight",Inter,sans-serif;border:3px solid var(--c);flex:none}
+.card b{display:block;overflow-wrap:anywhere}.card span{color:var(--mute);font-size:13px}
+.sev{display:inline-flex;gap:4px;margin-right:8px}
+iframe{width:100%;height:92vh;border:1px solid var(--line);border-radius:12px;background:var(--bg3);margin:12px 0 40px}
+details{margin:6px 0 24px}summary{cursor:pointer;color:#9ccfff}
+.cmp{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cmp input{flex:1 1 260px}
+footer{color:var(--mute);font-size:13px;margin:20px 0 40px}
+</style>
+</head>
+<body>
+<div class="hero">
+ <svg class="orbit" viewBox="0 0 520 520" aria-hidden="true">
+  <g><circle cx="260" cy="260" r="200" fill="none" stroke="#3a2840"/><circle cx="460" cy="260" r="7" fill="#338ced"/><circle cx="60" cy="260" r="5" fill="#00a888"/><circle cx="260" cy="60" r="6" fill="#9887ef"/><line x1="460" y1="260" x2="260" y2="60" stroke="#5ec8e5" stroke-opacity=".5"/></g>
+  <g class="b"><circle cx="260" cy="260" r="130" fill="none" stroke="#3a2840"/><circle cx="390" cy="260" r="6" fill="#e24d8b"/><circle cx="260" cy="390" r="5" fill="#d28e05"/><circle class="p" cx="130" cy="260" r="6" fill="#e76624"/><line x1="390" y1="260" x2="130" y2="260" stroke="#7ee08f" stroke-dasharray="4 5"/></g>
+  <circle cx="260" cy="260" r="10" fill="#ff8fa3"/>
+ </svg>
+ <div class="in">
+  <h1>Voir la <b>structure réelle</b> d'un dépôt GitHub</h1>
+  <p class="sub">Indiquez un dépôt : repotopo le récupère, reconstruit le graphe de ses modules (Rust, Python, JavaScript/TypeScript, Go), repère ce qui n'est relié à rien, propose des liaisons et rédige un prompt de correction. Tout reste sur cette machine.</p>
+  <form id="f">
+   <input id="repo" name="repo" placeholder="owner/repo, owner/repo@branche ou https://github.com/owner/repo" aria-label="Dépôt GitHub" autocomplete="off" required>
+   <select id="weeks" aria-label="Historique"><option value="0">Sans historique</option><option value="4">4 semaines</option><option value="8" selected>8 semaines</option><option value="12">12 semaines</option><option value="26">26 semaines</option></select>
+   <label class="k"><input type="checkbox" id="force" style="min-height:0"> recalculer</label>
+   <button class="primary" id="go">Analyser</button>
+  </form>
+ </div>
+</div>
+<main class="in">
+ <div class="jobs" id="jobs" aria-live="polite"></div>
+ <details><summary>Comparer deux révisions (branche ou PR avant fusion)</summary>
+  <form id="fc" class="cmp"><input id="cbase" placeholder="owner/repo@main" aria-label="Révision de base" required><input id="chead" placeholder="owner/repo@ma-branche ou owner/repo@pull/123/head" aria-label="Révision à comparer" required><button>Comparer</button></form>
+ </details>
+ <h2>Analyses</h2>
+ <div class="cards" id="cards"><p class="k">Aucune analyse pour l'instant.</p></div>
+ <iframe id="view" title="Rapport" hidden></iframe>
+ <footer>repotopo — serveur local sur 127.0.0.1. Dépôts privés : définir <code>GITHUB_TOKEN</code> dans l'environnement avant de lancer <code>python3 -m repotopo serve</code>.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const H={'Content-Type':'application/json','X-Repotopo':'1'};
+const color=s=>s>=75?'var(--ok)':s>=50?'var(--warn)':'var(--bad)';
+let current=null;
+async function post(url,body){const r=await fetch(url,{method:'POST',headers:H,body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;}
+function open(id){current=id;const v=$('view');v.hidden=false;v.src=`/r/${id}/index.html`;document.querySelectorAll('.card').forEach(c=>c.setAttribute('aria-current',c.dataset.id===id));v.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
+async function cards(){
+ const items=await (await fetch('/api/reports')).json();
+ if(!items.length)return;
+ $('cards').innerHTML=items.map(i=>`<button class="card" data-id="${esc(i.id)}"><span class="ring" style="--c:${color(i.score)}">${i.score}</span><span><b>${esc(i.repo)}</b><span>${esc(i.short)} · ${esc(i.date)}${i.ref?` · ${esc(i.ref)}`:''}</span><br><span><span class="sev">■ ${i.metrics.critique}</span><span class="sev">▲ ${i.metrics.eleve}</span><span class="sev">● ${i.metrics.moyen}</span>${i.metrics.modules} modules</span></span></button>`).join('');
+ document.querySelectorAll('.card').forEach(c=>c.onclick=()=>open(c.dataset.id));
+}
+function watch(jid,label){
+ const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">en attente</span><span class="bar"><i></i></span>`;$('jobs').prepend(el);
+ const tick=async()=>{const j=await (await fetch('/api/jobs/'+jid)).json();el.querySelector('.k').textContent=j.error||j.state;
+  if(j.state==='terminé'){el.remove();await cards();if(j.result)open(j.result.id);return;}
+  if(j.state==='échec'){el.classList.add('err');el.querySelector('.bar').remove();return;}
+  setTimeout(tick,1200);};
+ tick();
+}
+$('f').onsubmit=async e=>{e.preventDefault();const repo=$('repo').value.trim();if(!repo)return;$('go').disabled=true;
+ try{const j=await post('/api/analyze',{repo,weeks:+$('weeks').value,force:$('force').checked});watch(j.job,repo);}catch(err){alert(err.message);}finally{$('go').disabled=false;}};
+$('fc').onsubmit=async e=>{e.preventDefault();try{const j=await post('/api/compare',{base:$('cbase').value.trim(),head:$('chead').value.trim()});watch(j.job,'Comparaison '+$('chead').value.trim());}catch(err){alert(err.message);}};
+cards();
+fetch('/api/jobs').then(r=>r.json()).then(js=>js.filter(j=>!['terminé','échec'].includes(j.state)).forEach(j=>watch(j.id,j.args.repo||j.args.head)));
+</script>
+</body>
+</html>
