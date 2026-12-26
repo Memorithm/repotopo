@@ -13,25 +13,20 @@ executed (static reading, bare clone without hooks or submodules).
 
 ## Install
 
-**Windows 10/11**: download
-[RepoTopo-Setup.exe](https://github.com/Memorithm/repotopo/releases/latest/download/RepoTopo-Setup.exe)
-and run it. It brings its own Python and Git, needs no administrator rights,
+**Windows 10/11 — [Download the latest installer from Releases](https://github.com/Memorithm/repotopo/releases/latest/download/RepoTopo-Setup.exe).**
+This is the single permanent installer link. Each new version merged to main
+is published to Releases only after the test suite and Windows installation
+check pass. Previous versions and their checksums remain immutable. Run the downloaded installer. It brings its own Python and Git, needs no administrator rights,
 and adds a *RepoTopo* shortcut (Start menu, optionally desktop) that opens the
 window in your browser. The installer is not code-signed yet: if SmartScreen
 warns, choose *More info* then *Run anyway*; its SHA-256 is published next to
 it.
 
-From a terminal, one command, no administrator rights, no dependency (Python 3.11+ and git
-are needed):
+For Linux and macOS, one terminal command (Python 3.11+ and git are needed):
 
 ```bash
 # Linux, macOS
 curl -fsSL https://raw.githubusercontent.com/Memorithm/repotopo/main/install.sh | sh
-```
-
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/Memorithm/repotopo/main/install.ps1 | iex
 ```
 
 The installer uses `uv` or `pipx` when present, otherwise a private virtual
@@ -253,6 +248,13 @@ predecessor's reports, and without a known id nothing is reused. Writes are
 atomic (temporary folder then swap), locked, with private permissions
 (`0600` files, `0700` folders). The web server keeps a bounded queue (HTTP
 429 beyond), merges identical requests and can cancel a running analysis.
+
+## Release maintenance
+
+Increment `repotopo.__version__` for every installer-changing main revision. A
+published version is never overwritten. The Windows workflow publishes only on
+main after qualification; a manual main run with `release: true` can recover a
+missed publication. PR artifacts are for CI testing only, not distribution.
 
 ## Tests
 

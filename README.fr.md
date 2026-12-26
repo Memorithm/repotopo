@@ -12,25 +12,20 @@ exécuté (lecture statique, clone nu sans hooks ni sous-modules).
 
 ## Installation
 
-**Windows 10/11** : téléchargez
-[RepoTopo-Setup.exe](https://github.com/Memorithm/repotopo/releases/latest/download/RepoTopo-Setup.exe)
-et lancez-le. Il apporte son propre Python et son propre Git, ne demande pas de
+**Windows 10/11 — [Télécharger le dernier installateur depuis Releases](https://github.com/Memorithm/repotopo/releases/latest/download/RepoTopo-Setup.exe).**
+C’est le lien permanent unique. Chaque nouvelle version fusionnée sur main est
+publiée dans Releases après réussite des tests et de l’installation Windows.
+Les anciennes versions et leurs sommes de contrôle restent inchangées. Lancez l’installateur téléchargé. Il apporte son propre Python et son propre Git, ne demande pas de
 droits administrateur et ajoute un raccourci *RepoTopo* (menu Démarrer, bureau
 en option) qui ouvre la fenêtre dans le navigateur. L'installeur n'est pas
 encore signé : si SmartScreen avertit, choisissez *Informations
 complémentaires* puis *Exécuter quand même* ; son SHA-256 est publié à côté.
 
-Depuis un terminal, une commande, sans droits administrateur ni dépendance (Python 3.11+ et git
-requis) :
+Pour Linux et macOS, une commande dans le terminal (Python 3.11+ et git requis) :
 
 ```bash
 # Linux, macOS
 curl -fsSL https://raw.githubusercontent.com/Memorithm/repotopo/main/install.sh | sh
-```
-
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/Memorithm/repotopo/main/install.ps1 | iex
 ```
 
 L'installeur utilise `uv` ou `pipx` s'ils sont présents, sinon un
@@ -250,6 +245,14 @@ jamais les rapports de son prédécesseur, et sans ID connu rien n'est réutilis
 privées (fichiers `0600`, dossiers `0700`). Le serveur web garde une file
 bornée (HTTP 429 au-delà), fusionne les demandes identiques et peut annuler une
 analyse en cours.
+
+## Maintenance des versions
+
+Incrémenter `repotopo.__version__` pour toute révision de main modifiant
+l’installateur. Une version publiée n’est jamais écrasée. Le workflow Windows
+publie uniquement sur main après qualification ; une exécution manuelle sur
+main avec `release: true` permet de reprendre une publication manquée.
+Les artefacts de PR servent aux tests CI, pas à la distribution.
 
 ## Tests
 
