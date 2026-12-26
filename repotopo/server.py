@@ -177,9 +177,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(404, {"error": "introuvable"})
 
 
-def serve(port=8765):
+def serve(port=8765, open_browser=False):
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"repotopo: http://127.0.0.1:{port}/  (Ctrl+C to stop)", flush=True)
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    print(f"repotopo: {url}  (Ctrl+C to stop)", flush=True)
+    if open_browser:
+        import webbrowser
+        webbrowser.open(url)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

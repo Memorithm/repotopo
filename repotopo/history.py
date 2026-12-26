@@ -145,19 +145,28 @@ def checkout(root, rev, owner_dir=None):
     by the process (removed on failure)."""
     sha = resolve(root, rev)
     tmp = tempfile.mkdtemp(prefix="repotopo-rev-", dir=owner_dir)
-    proc = subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=root, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
+    err = tempfile.TemporaryFile()
+    proc = subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=root, stdout=subprocess.PIPE, stderr=err)
     deadline = time.monotonic() + MAX_SECONDS
     try:
         with proc.stdout:
             safe_extract(proc.stdout, tmp, deadline)
+            # The tar reader stops at the end-of-archive marker, but git still writes the
+            # padding of the last record: drain it, or git fails on a closed pipe (Windows
+            # pipes are too small to absorb it).
+            while proc.stdout.read(1 << 16):
+                if time.monotonic() > deadline:
+                    raise UnsafeArchive("extraction took too long")
         if proc.wait(timeout=max(1, deadline - time.monotonic())) != 0:
-            raise UnsafeArchive("git archive failed")
+            err.seek(0)
+            raise UnsafeArchive("git archive failed: " + err.read(2000).decode("utf-8", "replace").strip())
     except BaseException:
         proc.kill()
         proc.wait()
         cleanup(tmp)
         raise
+    finally:
+        err.close()
     return tmp
 
 

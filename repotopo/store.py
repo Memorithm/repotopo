@@ -47,13 +47,19 @@ def tool_identity():
     if _TOOL is None:
         git = None
         try:
-            out = subprocess.run(["git", "-C", os.path.dirname(PKG), "rev-parse", "HEAD"], capture_output=True,
+            out = subprocess.run(["git", "-C", os.path.dirname(PKG), "rev-parse", "--show-toplevel", "HEAD"],
+                                 capture_output=True,
                                  text=True, timeout=10, env={"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1"})
             dirty = subprocess.run(["git", "-C", os.path.dirname(PKG), "status", "--porcelain", "--", "repotopo"],
                                    capture_output=True, text=True, timeout=10,
                                    env={"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1"})
-            if out.returncode == 0 and len(out.stdout.strip()) == 40:
-                git = out.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
+            lines = [x for x in out.stdout.splitlines() if x.strip()]  # a root path may hold spaces
+            # Only repotopo's own clone: an installed copy inside some other repository
+            # (a virtualenv in a project folder) must not borrow that repository's commit.
+            own = len(lines) == 2 and os.path.normcase(os.path.realpath(lines[0])) == \
+                os.path.normcase(os.path.realpath(os.path.dirname(PKG)))
+            if out.returncode == 0 and own and len(lines[1]) == 40:
+                git = lines[1] + ("-dirty" if dirty.stdout.strip() else "")
         except (OSError, subprocess.SubprocessError):
             git = None
         _TOOL = {"version": __version__, "digest": _digest_tree(PKG), "git": git}

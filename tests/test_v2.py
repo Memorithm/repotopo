@@ -411,5 +411,45 @@ class JobQueue(unittest.TestCase):
             self.assertEqual(a["state"], "cancelled")
 
 
+class Packaging(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def test_package_data_covers_every_runtime_file(self):
+        import fnmatch
+        import tomllib
+        with open(os.path.join(self.ROOT, "pyproject.toml"), "rb") as handle:
+            meta = tomllib.load(handle)
+        patterns = meta["tool"]["setuptools"]["package-data"]["repotopo"]
+        pkg = os.path.join(self.ROOT, "repotopo")
+        for root, dirs, files in os.walk(pkg):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for fname in files:
+                rel = os.path.relpath(os.path.join(root, fname), pkg).replace(os.sep, "/")
+                if not fname.endswith((".py", ".pyc")):
+                    self.assertTrue(any(fnmatch.fnmatch(rel, p) for p in patterns), rel)
+        self.assertEqual(meta["project"]["scripts"]["repotopo"], "repotopo.cli:main")
+        self.assertEqual(meta["project"]["dependencies"], [])
+
+    def test_tool_commit_with_spaces_in_path_and_foreign_repo(self):
+        root = os.path.join(tempfile.gettempdir(), "repo space")
+        sha = "d" * 40
+        cases = [(root, sha), (os.path.join(tempfile.gettempdir(), "other"), None)]
+        for top, expect in cases:
+            def run(cmd, **kw):
+                out = f"{top}\n{sha}\n" if "rev-parse" in cmd else ""
+                return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+            with mock.patch.object(store, "PKG", os.path.join(root, "repotopo")), \
+                    mock.patch.object(store, "_TOOL", None), mock.patch.object(store, "_digest_tree", return_value="x"), \
+                    mock.patch.object(store.subprocess, "run", side_effect=run):
+                self.assertEqual(store.tool_identity()["git"], expect)
+
+    def test_version_flag(self):
+        from repotopo import __version__, cli
+        with mock.patch("sys.stdout") as out, self.assertRaises(SystemExit) as ex:
+            cli.main(["--version"])
+        self.assertEqual(ex.exception.code, 0)
+        self.assertIn(__version__, "".join(c.args[0] for c in out.write.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()

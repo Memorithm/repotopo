@@ -31,3 +31,37 @@ jobs:
       - name: Aucun secret ni artefact privé hors des profils
         run: |
           ! git ls-files | grep -E '(^|/)\.env$|\.pem$|id_rsa|credentials' 
+
+  install:
+    # The one-line installers, from this checkout, on the three systems.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: install.sh
+        if: runner.os != 'Windows'
+        env:
+          REPOTOPO_SOURCE: ${{ github.workspace }}
+        run: |
+          sh install.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          repotopo --version
+          cd "$RUNNER_TEMP" && repotopo local "$GITHUB_WORKSPACE" --repo acme/demo --weeks 0 --offline --out out
+          test -s out/index.html
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          REPOTOPO_SOURCE: ${{ github.workspace }}
+        run: |
+          ./install.ps1
+          repotopo --version
+          Set-Location $env:RUNNER_TEMP
+          repotopo local $env:GITHUB_WORKSPACE --repo acme/demo --weeks 0 --offline --out out
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
