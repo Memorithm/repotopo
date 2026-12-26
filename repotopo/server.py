@@ -15,7 +15,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import i18n, engine, fetch
+from . import i18n, engine, fetch, render, store
 
 PKG = os.path.dirname(os.path.abspath(__file__))
 MAX_JOBS = 2
@@ -141,7 +141,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if os.path.isfile(fpath):
                 ctype = {"html": "text/html", "json": "application/json", "md": "text/markdown"}[m.group(2).rsplit(".", 1)[1]]
                 with open(fpath, "rb") as handle:
-                    return self._send(200, handle.read(), ctype + "; charset=utf-8")
+                    body = handle.read()
+                # Reopen an existing V2 report with the new export controls.
+                # Render from the stored analysis, never rerun it or overwrite
+                # its original files/provenance. Older formats remain readable.
+                if m.group(2) == "index.html" and b'id="exportHtml"' not in body:
+                    try:
+                        saved = engine.load_report(m.group(1))
+                        if (isinstance(saved, dict) and isinstance(saved.get("provenance"), dict)
+                                and saved["provenance"].get("graph_version") == store.GRAPH_VERSION
+                                and isinstance(saved.get("issues"), list)):
+                            body = render.html(saved, PKG).encode("utf-8")
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass
+                return self._send(200, body, ctype + "; charset=utf-8")
         return self._send(404, {"error": "introuvable"})
 
     def do_POST(self):  # noqa: N802

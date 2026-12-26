@@ -28,6 +28,8 @@ jobs:
         run: python3 -m compileall -q repotopo tests
       - name: Tests
         run: python3 -m unittest discover -s tests -v
+      - name: Browser export contracts (Node standard library)
+        run: node --test tests/test_export.js
       - name: Aucun secret ni artefact privé hors des profils
         run: |
           ! git ls-files | grep -E '(^|/)\.env$|\.pem$|id_rsa|credentials' 
