@@ -13,7 +13,7 @@
 Topology analyzer for GitHub repositories: it rebuilds the real graph of a
 repository's modules, finds what is connected to nothing, proposes links to
 make and writes a global fix prompt. Local web window with an animated 3D
-structure, MCP server, command line. The 3D view uses smooth spheres and a bounded electrical particle effect on static import/entry edges; it is illustrative, never runtime evidence. Only `Memorithm/SML-GENIUS` has the optional translucent, procedural brain shell with stable functional-group clusters, inferred from module names, not anatomical locations. Toggle shell, rotation and flow, filter by status, change colors, and zoom or select nodes. Reduced-motion preferences disable animations. The interface is multilingual; English is the default across the application, reports and documentation.
+structure, MCP server, command line. The interface is multilingual; English is the default across the application, reports and documentation.
 
 Python 3.11+, standard library only. Nothing from the analyzed repository is
 executed (static reading, bare clone without hooks or submodules).
