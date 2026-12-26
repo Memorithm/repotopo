@@ -53,7 +53,7 @@ def tool_identity():
             dirty = subprocess.run(["git", "-C", os.path.dirname(PKG), "status", "--porcelain", "--", "repotopo"],
                                    capture_output=True, text=True, timeout=10,
                                    env={"PATH": os.environ.get("PATH", ""), "GIT_CONFIG_NOSYSTEM": "1"})
-            lines = out.stdout.split()
+            lines = [x for x in out.stdout.splitlines() if x.strip()]  # a root path may hold spaces
             # Only repotopo's own clone: an installed copy inside some other repository
             # (a virtualenv in a project folder) must not borrow that repository's commit.
             own = len(lines) == 2 and os.path.normcase(os.path.realpath(lines[0])) == \

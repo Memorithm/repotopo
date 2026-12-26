@@ -430,6 +430,19 @@ class Packaging(unittest.TestCase):
         self.assertEqual(meta["project"]["scripts"]["repotopo"], "repotopo.cli:main")
         self.assertEqual(meta["project"]["dependencies"], [])
 
+    def test_tool_commit_with_spaces_in_path_and_foreign_repo(self):
+        root = os.path.join(tempfile.gettempdir(), "repo space")
+        sha = "d" * 40
+        cases = [(root, sha), (os.path.join(tempfile.gettempdir(), "other"), None)]
+        for top, expect in cases:
+            def run(cmd, **kw):
+                out = f"{top}\n{sha}\n" if "rev-parse" in cmd else ""
+                return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+            with mock.patch.object(store, "PKG", os.path.join(root, "repotopo")), \
+                    mock.patch.object(store, "_TOOL", None), mock.patch.object(store, "_digest_tree", return_value="x"), \
+                    mock.patch.object(store.subprocess, "run", side_effect=run):
+                self.assertEqual(store.tool_identity()["git"], expect)
+
     def test_version_flag(self):
         from repotopo import __version__, cli
         with mock.patch("sys.stdout") as out, self.assertRaises(SystemExit) as ex:

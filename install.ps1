@@ -17,6 +17,17 @@ $data = Join-Path $env:LOCALAPPDATA 'repotopo'
 
 function Say($msg) { Write-Host "repotopo: $msg" }
 
+# Put a folder on the PATH of this session and, persistently, of the user.
+function Add-UserPath($dir) {
+    if (-not $dir) { return }
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (($userPath -split ';') -contains $dir)) {
+        [Environment]::SetEnvironmentVariable('Path', (@($userPath, $dir) | Where-Object { $_ }) -join ';', 'User')
+        Say "added $dir to your user PATH (open a new terminal to use it everywhere)"
+    }
+    if (-not (($env:Path -split ';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
+}
+
 # Find Python 3.11+ (the py launcher first; the Microsoft Store alias is skipped).
 $py = $null
 $candidates = @(@('py', '-3.13'), @('py', '-3.12'), @('py', '-3.11'), @('py', '-3'), @('python'), @('python3'))
@@ -35,10 +46,12 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
     Say 'installing with uv'
     uv tool install --force --python $py "repotopo @ $src"
     if ($LASTEXITCODE -ne 0) { throw 'uv tool install failed' }
+    Add-UserPath ("$(uv tool dir --bin)".Trim())
 } elseif (Get-Command pipx -ErrorAction SilentlyContinue) {
     Say 'installing with pipx'
     pipx install --force --python $py $src
     if ($LASTEXITCODE -ne 0) { throw 'pipx install failed' }
+    Add-UserPath ("$(pipx environment --value PIPX_BIN_DIR)".Trim())
 } else {
     $venv = Join-Path $data 'venv'
     Say "installing in $venv"
@@ -46,13 +59,7 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
     if ($LASTEXITCODE -ne 0) { throw 'could not create a virtual environment' }
     & (Join-Path $venv 'Scripts\python.exe') -m pip install --quiet --disable-pip-version-check --upgrade $src
     if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
-    $scripts = Join-Path $venv 'Scripts'
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not (($userPath -split ';') -contains $scripts)) {
-        [Environment]::SetEnvironmentVariable('Path', (@($userPath, $scripts) | Where-Object { $_ }) -join ';', 'User')
-        Say "added $scripts to your user PATH (open a new terminal to use it everywhere)"
-    }
-    $env:Path = "$scripts;$env:Path"
+    Add-UserPath (Join-Path $venv 'Scripts')
 }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {

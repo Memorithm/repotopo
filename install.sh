@@ -36,6 +36,7 @@ if command -v uv >/dev/null 2>&1; then
 elif command -v pipx >/dev/null 2>&1; then
   say "installing with pipx"
   pipx install --force --python "$PY" "$SRC"
+  BIN="$(pipx environment --value PIPX_BIN_DIR)"
 else
   say "installing in $DATA/venv"
   "$PY" -m venv "$DATA/venv" ||
@@ -47,10 +48,12 @@ fi
 
 command -v git >/dev/null 2>&1 || say "warning: git is not installed; repotopo needs it to fetch repositories."
 
-if command -v repotopo >/dev/null 2>&1; then
-  say "installed: $(repotopo --version)"
-else
-  say "installed in $BIN, which is not on your PATH. Add this line to your shell profile:"
-  printf '    export PATH="%s:$PATH"\n' "$BIN"
+if [ -x "$BIN/repotopo" ]; then
+  say "installed: $("$BIN/repotopo" --version)"
 fi
+case ":$PATH:" in
+  *":$BIN:"*) ;;
+  *) say "$BIN is not on your PATH. Add this line to your shell profile:"
+     printf '    export PATH="%s:$PATH"\n' "$BIN" ;;
+esac
 say "start the window with:  repotopo serve --open"
