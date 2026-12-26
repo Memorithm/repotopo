@@ -78,6 +78,22 @@ compris celles acceptées, sans tenir compte de la recherche, des filtres
 ou de la pagination. Les fichiers sont générés localement dans le navigateur ;
 les rapports des dépôts privés doivent rester privés.
 
+### Actualiser, supprimer et inspecter le fonctionnement attendu
+
+Dans la galerie des analyses locales, **↻** relance une analyse du même dépôt,
+avec la référence et les paramètres historiques d’origine (une branche évolue,
+un commit épinglé reste fixe). Un changement d’identité GitHub est refusé.
+**×** retire uniquement l’analyse locale sélectionnée et son rapport réutilisable,
+après confirmation : le dépôt GitHub, les objets Git en cache, les profils
+privés et les autres révisions sont préservés.
+
+**Fonctionnement** montre les exécutables déclarés, les dépendances statiques,
+les extraits du README, les commandes et sorties documentées, les captures
+matricielles locales référencées et les chemins d’artefacts déclarés. Les reçus
+d’exécution importés pour la révision exacte sont distingués. Aucun code du
+dépôt n’est exécuté ni image d’aperçu récupérée à distance. Actualisez un ancien
+rapport pour récupérer cet aperçu documentaire.
+
 ## Serveur MCP
 
 `.mcp.json` à la racine déclare le serveur pour Claude Code. Ailleurs :

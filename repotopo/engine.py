@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import threading
 
-from . import analyze, evidence, extract, fetch, history, render, i18n, store
+from . import analyze, evidence, extract, fetch, history, render, i18n, store, preview
 from . import issues as issues_mod
 from . import layers as layers_mod
 from . import overlays as overlays_mod
@@ -63,7 +63,8 @@ def pipeline(root, external, config, commits, pdir=None, full=True, receipts=(),
         ov = {"maps": [], "snapshots": [], "issues": []}
     found = issues_mod.build(data, act, lay, config, ov, root, axes=axes)
     return {"raw": raw, "data": data, "act": act, "layers": lay, "overlays": ov, "issues": found,
-            "metrics": analyze.metrics(data, found), "axes": axes}
+            "metrics": analyze.metrics(data, found), "axes": axes,
+            "preview": preview.collect(root) if full else None}
 
 
 def at_revision(gitdir, rev, external, config, commits, pdir=None, full=True, receipts=()):
@@ -164,6 +165,7 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "repo": repo, "head": head, "metrics": cur["metrics"], "score": health_score(cur["metrics"]),
         "issues": cur["issues"], "diff": diff, "history": series, "layers": cur["layers"],
+        "preview": cur["preview"],
         "maps": cur["overlays"]["maps"], "snapshots": cur["overlays"]["snapshots"],
         "profile": bool(pdir), "languages": cur["raw"].get("languages", {}), "files": cur["raw"].get("file_count", 0),
         "external": {"repos": external.get("repos", {}), "generated_at": external.get("generated_at")},
@@ -239,14 +241,104 @@ def list_reports():
         return json.load(handle)
 
 
-def load_report(report_id):
-    if not REPORT_ID.fullmatch(report_id or ""):
+def safe_report_dir(report_id):
+    if not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
         raise KeyError(report_id)
-    path = os.path.join(fetch.home(), "reports", report_id, "report.json")
-    if not os.path.exists(path):
+    slug, leaf = report_id.split("/")
+    if slug in (".", ".."):
+        raise KeyError(report_id)
+    root = os.path.realpath(os.path.join(fetch.home(), "reports"))
+    parent = os.path.join(root, slug)
+    path = os.path.join(parent, leaf)
+    if os.path.islink(parent) or os.path.islink(path):
+        raise KeyError(report_id)
+    if os.path.commonpath((root, os.path.realpath(path))) != root:
+        raise KeyError(report_id)
+    return path
+
+
+def load_report(report_id):
+    path = os.path.join(safe_report_dir(report_id), "report.json")
+    if os.path.islink(path) or not os.path.isfile(path):
         raise KeyError(report_id)
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _entry(report_id):
+    safe_report_dir(report_id)
+    entry = next((i for i in list_reports() if i.get("id") == report_id), None)
+    if entry is None:
+        raise KeyError(report_id)
+    return entry
+
+
+def refresh_args(report_id):
+    """Refresh the same repository/ref with the original history parameters."""
+    entry = _entry(report_id)
+    report = load_report(report_id)
+    if (not isinstance(report, dict) or not isinstance(report.get("head"), dict)
+            or report.get("repo") != entry["repo"] or report["head"].get("sha") != entry["sha"]):
+        raise ValueError("stored report identity does not match the index")
+    prov = report.get("provenance") or {}
+    if not isinstance(prov, dict) or prov.get("repo_id") != entry.get("repo_id"):
+        raise ValueError("stored GitHub identity does not match the index")
+    repo = entry["repo"] + ("@" + entry["ref"] if entry.get("ref") else "")
+    fetch.parse_spec(repo)
+    params = prov.get("params") or {}
+    if not isinstance(params, dict):
+        raise ValueError("invalid stored report parameters")
+    return {"repo": repo, "weeks": max(0, min(26, int(params.get("weeks", 8)))), "force": True,
+            "expected_repo_id": entry.get("repo_id"), "base": params.get("base")}
+
+
+def _revision_lock(repo, repo_id, sha):
+    reports = store.private_dir(os.path.join(fetch.home(), "reports"))
+    name = hashlib.sha256(f"{repo_id}:{repo.lower()}:{sha}".encode()).hexdigest()[:16]
+    return store.file_lock(os.path.join(reports, ".locks", name + ".lock"))
+
+
+def delete_report(report_id):
+    """Delete one indexed analysis, never its repository cache or profile.
+    Rename before committing the index; restore the report if that write fails.
+    """
+    first = _entry(report_id)
+    reports = os.path.realpath(os.path.join(fetch.home(), "reports"))
+    index = os.path.join(reports, "index.json")
+    with _revision_lock(first["repo"], first.get("repo_id"), first["sha"]):
+        with _index_lock, store.file_lock(os.path.join(reports, ".index.lock")):
+            items = list_reports()
+            entry = next((i for i in items if i.get("id") == report_id), None)
+            if entry is None:
+                raise KeyError(report_id)
+            if (entry["repo"], entry.get("repo_id"), entry["sha"]) != (
+                    first["repo"], first.get("repo_id"), first["sha"]):
+                raise ValueError("report identity changed")
+            path = safe_report_dir(report_id)
+            tomb = None
+            try:
+                if os.path.lexists(path):
+                    if not os.path.isdir(path):
+                        raise ValueError("report path is not a directory")
+                    saved = load_report(report_id)
+                    if (not isinstance(saved, dict) or not isinstance(saved.get("head"), dict)
+                            or saved.get("repo") != entry["repo"] or saved["head"].get("sha") != entry["sha"]):
+                        raise ValueError("stored report identity does not match the index")
+                    # Move only this exact report directory. Temporary sibling
+                    # remains private and on the same filesystem for rollback.
+                    tomb = tempfile.mkdtemp(prefix=".deleted-", dir=reports)
+                    os.replace(path, os.path.join(tomb, "report"))
+                store.write_atomic(index, json.dumps([i for i in items if i.get("id") != report_id],
+                                                    ensure_ascii=False, indent=1))
+            except BaseException:
+                if tomb and os.path.isdir(os.path.join(tomb, "report")):
+                    os.replace(os.path.join(tomb, "report"), path)
+                if tomb:
+                    shutil.rmtree(tomb, ignore_errors=True)
+                raise
+            if tomb:
+                shutil.rmtree(tomb, ignore_errors=True)
+    return True
 
 
 def cached(repo, identity, sha, pdir, params):
@@ -266,19 +358,19 @@ def cached(repo, identity, sha, pdir, params):
     return None, key
 
 
-def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True, receipts_dirs=()):
+def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True, receipts_dirs=(), expected_repo_id=None):
     """Fetch `spec` (owner/repo[@ref] or URL) and analyze it. Reuses an
     existing report only when its provenance matches exactly."""
     say = progress or (lambda *_: None)
     owner, name, _ref = fetch.parse_spec(spec)
     identity = fetch.repo_identity(owner, name, token=token)
+    if expected_repo_id is not None and (identity or {}).get("id") != expected_repo_id:
+        raise ValueError("repository identity changed or could not be verified")
     gitdir, owner, name, sha, ref = fetch.fetch(spec, history_days=max(60, weeks * 7 + 30), token=token, progress=say,
                                                 repo_id=(identity or {}).get("id"))
     repo = f"{owner}/{name}"
     pdir = profile_dir(repo)
-    reports = store.private_dir(os.path.join(fetch.home(), "reports"))
-    lock_name = hashlib.sha256(f"{(identity or {}).get('id')}:{repo.lower()}:{sha}".encode()).hexdigest()[:16]
-    with store.file_lock(os.path.join(reports, ".locks", lock_name + ".lock")):
+    with _revision_lock(repo, (identity or {}).get("id"), sha):
         if reuse and not base and not receipts_dirs:
             out, _key = cached(repo, identity, sha, pdir, {"weeks": weeks, "base": None})
             if out:
@@ -290,8 +382,9 @@ def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True
         prov = report["provenance"]
         out = report_dir(repo, sha, prov["key"], prov["repo_id"])
         write_outputs(report, out)
+        entry = record(report, out)
     say("done")
-    return report, record(report, out)
+    return report, entry
 
 
 def compare(spec_a, spec_b, token=None, progress=None):
