@@ -587,6 +587,8 @@
  "ui.shell.compare_title": "두 리비전 비교 (병합 전 브랜치 또는 PR)",
  "ui.shell.comparing": "비교 {head}",
  "ui.shell.foot": "repotopo — 127.0.0.1의 로컬 서버. 비공개 저장소: {cmd}를 실행하기 전에 환경에서 {token}을 설정하세요.",
+ "ui.shell.eyebrow": "로컬 · 증거 기반 토폴로지",
+ "ui.shell.languages": "영어, 프랑스어, 일본어(일본), 한국어(대한민국)를 지원합니다.",
  "ui.shell.force": "다시 계산",
  "ui.shell.head": "비교할 리비전",
  "ui.shell.head_ph": "owner/repo@my-branch 또는 owner/repo@pull/123/head",

@@ -587,6 +587,8 @@
  "ui.shell.compare_title": "2 つのリビジョンを比較（マージ前のブランチまたは PR）",
  "ui.shell.comparing": "比較：{head}",
  "ui.shell.foot": "repotopo — 127.0.0.1 上のローカルサーバー。プライベートリポジトリ：実行前に環境変数 {token} を設定してください（{cmd}）。",
+ "ui.shell.eyebrow": "ローカル · 証拠に基づくトポロジー",
+ "ui.shell.languages": "英語、フランス語、日本語（日本）、韓国語（韓国）に対応。",
  "ui.shell.force": "再計算",
  "ui.shell.head": "比較するリビジョン",
  "ui.shell.head_ph": "owner/repo@my-branch または owner/repo@pull/123/head",

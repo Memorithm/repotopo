@@ -50,4 +50,8 @@ title RepoTopo (close this window to stop)
 call "%~dp0repotopo.cmd" serve --open
 '@
 Copy-Item (Join-Path $root '..\..\README.md') (Join-Path $build 'README.md')
+# Preserve the README's relative illustration after installation.
+$readmeArt = Join-Path $build 'repotopo\site'
+New-Item -ItemType Directory -Force $readmeArt | Out-Null
+Copy-Item (Join-Path $root '..\..\repotopo\site\hero.svg') (Join-Path $readmeArt 'hero.svg')
 Write-Host "build ready: $build"

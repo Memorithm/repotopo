@@ -91,12 +91,15 @@ def cancel(jid):
 
 
 def shell_page():
-    """The web window, with the message catalogs and i18n.js inlined."""
+    """The web window, with bundled artwork and language catalogs inlined."""
     site = os.path.join(PKG, "site")
     with open(os.path.join(site, "shell.html"), encoding="utf-8") as handle:
         page = handle.read()
     with open(os.path.join(site, "i18n.js"), encoding="utf-8") as handle:
         script = handle.read()
+    with open(os.path.join(site, "hero.svg"), encoding="utf-8") as handle:
+        artwork = handle.read()
+    page = page.replace("<!--HERO_ART-->", artwork)
     cats = json.dumps(i18n.catalogs(), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return page.replace("<!--I18N-->", f"<script>window.TOPO_I18N={cats};</script>\n<script>\n{script}\n</script>")
 
@@ -104,7 +107,7 @@ def shell_page():
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "repotopo"
 
-    def log_message(self, fmt, *args):  # noqa: D401 - journal discret
+    def log_message(self, fmt, *args):  # noqa: D401 - quiet request logging
         pass
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):

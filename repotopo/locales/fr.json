@@ -587,6 +587,8 @@
  "ui.shell.compare_title": "Comparer deux révisions (branche ou PR avant fusion)",
  "ui.shell.comparing": "Comparaison {head}",
  "ui.shell.foot": "repotopo — serveur local sur 127.0.0.1. Dépôts privés : définir {token} dans l'environnement avant de lancer {cmd}.",
+ "ui.shell.eyebrow": "LOCAL · TOPOLOGIE FONDÉE SUR LES PREUVES",
+ "ui.shell.languages": "Disponible en anglais, français, japonais (Japon) et coréen (Corée du Sud).",
  "ui.shell.force": "recalculer",
  "ui.shell.head": "Révision à comparer",
  "ui.shell.head_ph": "owner/repo@ma-branche ou owner/repo@pull/123/head",

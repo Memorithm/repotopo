@@ -1,6 +1,13 @@
-# repotopo
+<p align="center">
+  <img src="repotopo/site/hero.svg" width="100%" alt="Illustration de modules, de leurs connexions et d’une liaison manquante">
+</p>
 
-[English](README.md) · **Français**
+<h1 align="center">RepoTopo</h1>
+<p align="center"><strong>Comprendre les connexions du code. Repérer celles qui manquent.</strong></p>
+
+[English (primary documentation)](README.md) · **Français**
+
+**Interface disponible :** anglais (par défaut) · français · 日本語 (japonais, Japon) · 한국어 (coréen, Corée du Sud).
 
 Analyseur de topologie de dépôts GitHub : il reconstruit le graphe réel des
 modules d'un dépôt, repère ce qui n'est relié à rien, propose des liaisons à
@@ -217,11 +224,20 @@ Un profil peut contenir des éléments privés : gardez-le dans un dépôt priv�
 
 ## Langues
 
-L'interface et les textes générés existent en anglais (par défaut), français,
-japonais et coréen : sélecteur en haut du rapport et de la fenêtre web, option
-`lang` des outils MCP (`list_issues`, `suggest_links`, `get_module`,
-`get_prompt`). `prompt.md` et `report.md` sont en anglais ; le rapport embarque
-le prompt global dans les quatre langues. Catalogues : `repotopo/locales/*.json`.
+L’anglais est la langue principale et celle proposée par défaut lors d’une
+nouvelle installation. La fenêtre web, les rapports et l’option `lang` des outils
+MCP sont disponibles en anglais (`en`), français (`fr`), japonais/日本語
+(`ja`, Japon) et coréen/한국어 (`ko`, Corée du Sud).
+
+L’installateur Windows propose l’anglais en premier et le français en option.
+Les choix explicites de langue sont conservés. Les fichiers `prompt.md` et
+`report.md` restent en anglais ; les identifiants techniques restent stables.
+
+**Langues prévues (pas encore disponibles) :** arabe / العربية (`ar`), ourdou /
+اردو (`ur`) et hindi / हिन्दी (`hi`). L’arabe et l’ourdou nécessitent notamment une
+interface de droite à gauche et une validation du texte bidirectionnel.
+Voir la [feuille de route des langues (anglais)](docs/LANGUAGES.md).
+
 
 ## Sécurité
 

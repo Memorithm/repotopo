@@ -587,6 +587,8 @@
  "ui.shell.compare_title": "Compare two revisions (branch or PR before merging)",
  "ui.shell.comparing": "Comparison {head}",
  "ui.shell.foot": "repotopo — local server on 127.0.0.1. Private repositories: set {token} in the environment before running {cmd}.",
+ "ui.shell.eyebrow": "LOCAL · EVIDENCE-AWARE TOPOLOGY",
+ "ui.shell.languages": "Available in English, French, Japanese (Japan) and Korean (South Korea).",
  "ui.shell.force": "recompute",
  "ui.shell.head": "Revision to compare",
  "ui.shell.head_ph": "owner/repo@my-branch or owner/repo@pull/123/head",

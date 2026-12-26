@@ -69,6 +69,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $installed -ne "repotopo $env:VERSION") { throw 'installed version mismatch' }
           Write-Host $installed
           Set-Location $env:RUNNER_TEMP
+          & "$app\python\python.exe" -c "from pathlib import Path; import sys; from repotopo import server; assert Path(server.__file__).resolve().is_relative_to(Path(sys.executable).resolve().parent); s = server.shell_page(); assert 'topo-title' in s and 'ui.shell.languages' in s and '<!--HERO_ART-->' not in s"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$app\repotopo\site\hero.svg")) { throw 'installed homepage illustration missing' }
           & "$app\repotopo.cmd" local $env:GITHUB_WORKSPACE --repo acme/demo --weeks 0 --offline --out out
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
