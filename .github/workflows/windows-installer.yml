@@ -86,40 +86,6 @@ jobs:
           name: RepoTopo-Setup
           path: dist/
           retention-days: 30
-) { throw 'invalid release version' }
-          "VERSION=$version" >> $env:GITHUB_ENV
-          "version=$version" >> $env:GITHUB_OUTPUT
-          (Get-FileHash -Algorithm SHA256 dist/RepoTopo-Setup.exe).Hash.ToLower() + '  RepoTopo-Setup.exe' |
-            Set-Content -Encoding ascii dist/RepoTopo-Setup.exe.sha256
-          Get-Content dist/RepoTopo-Setup.exe.sha256
-      - name: Silent install, then analyze with the installed copy only
-        shell: pwsh
-        run: |
-          Start-Process dist/RepoTopo-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=addtopath' -Wait
-          $app = Join-Path $env:LOCALAPPDATA 'Programs\RepoTopo'
-          # No system Python or Git: only what the installer brought.
-          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
-          & "$app\repotopo.cmd" --version
-          if ($LASTEXITCODE -ne 0) { throw 'installed command failed' }
-          Set-Location $env:RUNNER_TEMP
-          & "$app\repotopo.cmd" local $env:GITHUB_WORKSPACE --repo acme/demo --weeks 0 --offline --out out
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          if (-not (($userPath -split ';') -contains $app)) { throw 'not added to the user PATH' }
-          # Uninstall removes exactly that PATH entry and keeps a look-alike one.
-          $decoy = "$app\bin"
-          [Environment]::SetEnvironmentVariable('Path', "$decoy;$userPath", 'User')
-          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
-          Start-Sleep -Seconds 3
-          $after = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
-          if ($after -contains $app) { throw 'install folder left on the user PATH' }
-          if (-not ($after -contains $decoy)) { throw 'uninstall damaged another PATH entry' }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: RepoTopo-Setup
-          path: dist/
-          retention-days: 30
-
 
   qualification:
     needs: build
