@@ -3,7 +3,9 @@
 (function(){
 const T=window.TOPO,U=window.TOPO_UI;
 const {$,esc,fr,md,css,ghA,ST,SEV,sevTag,L}=U;
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');let reduce=motion.matches;
+const signal=window.RepoTopo3DFlow;
+let signalLinks=new Set(),signalReady=false,signalSelection=null;
 let deg={},fitted=false,G=null,data=null,byId={},hoverSet=null,selected=null,colorBy='status',rotating=!reduce,flowing=!reduce,showBins=true,showTests=false;
 const off={};
 const PKG=['#338ced','#00a888','#d28e05','#e24d8b','#9887ef','#e76624','#5ec8e5','#e8d36b'];
@@ -29,6 +31,7 @@ function build(){
  const seen=new Set();
  T.issues.filter(i=>!i.accepted&&i.node).forEach(i=>i.links.forEach(l=>{const k=l.host+'>'+i.node;if(seen.has(k)||!byId[l.host]||!byId[i.node])return;seen.add(k);links.push({source:l.host,target:i.node,type:'suggest',score:l.score,why:l.reasons.join(' ; ')});}));
  deg={};links.forEach(l=>{deg[l.source]=(deg[l.source]||0)+1;deg[l.target]=(deg[l.target]||0)+1;});
+ signalLinks=signal.select(links,nodes.length);
  const big=nodes.filter(n=>(deg[n.id]||0)>=3).length;coreMin=big>=10?3:1;
  return {nodes,links};
 }
@@ -49,7 +52,28 @@ function label(n){
 function neighbours(id){
  const s=new Set([id]);data.links.forEach(l=>{const a=l.source.id||l.source,b=l.target.id||l.target;if(a===id)s.add(b);if(b===id)s.add(a);});return s;
 }
-function refresh(){if(G)G.nodeColor(G.nodeColor()).linkColor(G.linkColor());}
+function particleCount(l){
+ if(selected&&byId[selected.id]&&hoverSet){const a=l.source.id||l.source,b=l.target.id||l.target;
+  if(!hoverSet.has(a)||!hoverSet.has(b))return 0;}
+ return signalReady?signal.count(l,signalLinks,flowing,reduce):0;
+}
+function syncSignals(){if(G)G.linkDirectionalParticles(l=>particleCount(l));}
+function refresh(){if(G){G.nodeColor(G.nodeColor()).linkColor(G.linkColor());
+ const key=selected?selected.id:null;if(key!==signalSelection){signalSelection=key;syncSignals();}}}
+function prepareSignals(){
+ if(signalReady||!flowing||reduce)return;
+ let source=null;
+ // The scene and node meshes are supplied by the existing renderer.
+ G.scene().traverse(o=>{if(!source&&o.isMesh&&o.geometry&&o.geometry.type==='SphereGeometry'&&o.material&&!Array.isArray(o.material))source=o;});
+ if(!source)return;
+ const pulses={};
+ try{
+  signal.TYPES.forEach(type=>{pulses[type]=signal.shape(source,type);});
+  G.linkDirectionalParticleThreeObject(l=>pulses[l.type]||null);
+ }catch(e){Object.values(pulses).forEach(o=>{o.geometry.dispose();o.material.dispose();});}
+ // The native particles are a conservative fallback if custom shapes fail.
+ signalReady=true;syncSignals();
+}
 function info(n){
  const el=$('g3info');
  if(!n){el.innerHTML=`<h3>${L('ui.g3.read')}</h3><p>${L('ui.g3.read_p',{green:`<span style="color:#7ee08f">${L('ui.g3.green')}</span>`,red:`<span style="color:#ff4d6d">${L('ui.g3.red')}</span>`})}</p><p class="k">${L('ui.g3.help')}</p>`;return;}
@@ -88,6 +112,7 @@ function loop(t){
  const dt=last?Math.min(64,t-last):16;last=t;
  if(rotating&&t>fitUntil){if(!angleSet){const c=G.camera().position;angle=Math.atan2(c.x,c.z);angleSet=true;}angle+=dt*0.00008;const cam=G.camera(),r=Math.hypot(cam.position.x,cam.position.z)||600;G.cameraPosition({x:r*Math.sin(angle),z:r*Math.cos(angle),y:cam.position.y});}
  if(reduce)return;
+ prepareSignals();
  const p=0.5+0.5*Math.sin(t/380);
  data.nodes.forEach(n=>{const o=n.__threeObj;if(!o)return;if(hot.has(n.id)){o.scale.setScalar(1+0.35*p);}});
  data.links.forEach(l=>{if(l.type!=='suggest')return;const o=l.__lineObj;if(o&&o.material){o.material.transparent=true;o.material.opacity=0.35+0.65*p;}});
@@ -113,10 +138,10 @@ window.initStructure=function(){
   .nodeColor(nodeColor).nodeOpacity(0.95).nodeResolution(14).nodeLabel(label)
   .linkColor(linkColor).linkOpacity(0.5)
   .linkWidth(l=>l.type==='suggest'?1.6:l.type==='cycle'?1.2:0)
-  .linkDirectionalParticles(l=>!flowing?0:l.type==='use'?1:l.type==='entry'?2:l.type==='suggest'?3:l.type==='cycle'?2:0)
-  .linkDirectionalParticleSpeed(l=>l.type==='suggest'?0.006:0.004)
-  .linkDirectionalParticleWidth(l=>l.type==='suggest'?2.4:1.4)
-  .linkDirectionalParticleColor(linkColor)
+  .linkDirectionalParticles(particleCount)
+  .linkDirectionalParticleSpeed(signal.speed)
+  .linkDirectionalParticleWidth(1.8).linkDirectionalParticleResolution(12)
+  .linkDirectionalParticleColor(l=>signal.COLORS[l.type]||signal.COLORS.use)
   .linkDirectionalArrowLength(l=>l.type==='suggest'?4:0).linkDirectionalArrowRelPos(1)
   .onNodeHover(n=>{host.style.cursor=n?'pointer':'';if(selected)return;hoverSet=n?neighbours(n.id):null;refresh();})
   .onNodeClick(n=>focus(n.id))
@@ -130,7 +155,10 @@ window.initStructure=function(){
  info(null);legend();$('g3color').textContent=L('ui.g3.color_status');$('g3count').textContent=L('ui.g3.count',{n:fr(data.nodes.length),links:fr(data.links.length)});
  $('g3rot').setAttribute('aria-pressed',rotating);$('g3flow').setAttribute('aria-pressed',flowing);
  $('g3rot').onclick=()=>setRotate(!rotating);
- $('g3flow').onclick=()=>{flowing=!flowing;$('g3flow').setAttribute('aria-pressed',flowing);G.linkDirectionalParticles(G.linkDirectionalParticles());};
+ $('g3flow').disabled=reduce;
+ $('g3flow').onclick=()=>{if(reduce)return;flowing=!flowing;$('g3flow').setAttribute('aria-pressed',flowing);syncSignals();};
+ motion.addEventListener('change',e=>{reduce=e.matches;$('g3flow').disabled=reduce;
+  if(reduce){flowing=false;setRotate(false);$('g3flow').setAttribute('aria-pressed','false');}syncSignals();});
  $('g3color').onclick=()=>{colorBy=colorBy==='status'?'crate':'status';$('g3color').textContent=L(colorBy==='status'?'ui.g3.color_status':'ui.g3.color_pkg');refresh();legend();};
  $('g3bins').onclick=()=>{showBins=!showBins;$('g3bins').setAttribute('aria-pressed',showBins);reload();};
  $('g3tests').onclick=()=>{showTests=!showTests;$('g3tests').setAttribute('aria-pressed',showTests);reload();};

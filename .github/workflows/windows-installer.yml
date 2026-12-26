@@ -100,7 +100,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
-      - run: node --test tests/test_export.js tests/test_operation.js tests/test_layers_paths.js
+      - run: node --test tests/test_export.js tests/test_operation.js tests/test_layers_paths.js tests/test_graph3d_flow.js
       - name: Check publication script syntax
         run: bash -n packaging/windows/publish-release.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093

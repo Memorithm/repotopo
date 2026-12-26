@@ -336,7 +336,7 @@
  "ui.g3.links": "Liaisons proposées (hypothèses)",
  "ui.g3.nowebgl": "WebGL indisponible : utilisez la vue « Graphe 2D ».",
  "ui.g3.read": "Lire la structure",
- "ui.g3.read_p": "Chaque sphère est un module (taille selon ses lignes) ou un exécutable ; la couleur dit ce qui l'atteint vraiment. Les particules suivent le sens des imports. En {green}, les liaisons proposées (hypothèses à vérifier) ; en {red}, les cycles. Les sphères qui battent portent un problème critique ou élevé.",
+ "ui.g3.read_p": "Chaque sphère est un module (taille selon ses lignes) ou un exécutable ; la couleur dit ce qui l'atteint vraiment. Les impulsions électriques illustrent uniquement le sens des imports statiques ; elles ne prouvent pas un transfert de données réel. En {green}, les liaisons proposées (hypothèses à vérifier) ; en {red}, les cycles. Les sphères qui battent portent un problème critique ou élevé.",
  "ui.g3.red": "rouge",
  "ui.g3.rotate": "Rotation",
  "ui.g3.tests": "Tests",
