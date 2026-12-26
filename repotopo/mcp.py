@@ -54,7 +54,7 @@ TOOLS = [
                                                       "limit": {"type": "integer", "default": 20}, "lang": LANG}, "required": ["repo"]}},
     {"name": "get_prompt", "description": "Global fix prompt (in batches, by severity) ready to give to a coding agent.",
      "inputSchema": {"type": "object", "properties": {"repo": REPO, "lang": LANG}, "required": ["repo"]}},
-    {"name": "get_layers", "description": "Layer families detected automatically in the repository names, and their state.",
+    {"name": "get_layers", "description": "Layer families detected automatically in repository names and their static reachability state (not proof of execution).",
      "inputSchema": {"type": "object", "properties": {"repo": REPO}, "required": ["repo"]}},
     {"name": "get_module", "description": "Module sheet: status, consumers, dependencies, issues.",
      "inputSchema": {"type": "object", "properties": {"repo": REPO, "module": {"type": "string"}, "lang": LANG}, "required": ["repo", "module"]}},

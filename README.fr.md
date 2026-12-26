@@ -199,6 +199,22 @@ Avec deux révisions, elle montre les liaisons ajoutées (vert) et supprimées
 gravité d'abord, puis chemin produit, dépendants transitifs, entrées qui
 atteignent le module, tests, reçus et travail récent ; la taille pèse peu.
 
+### Exports complets des couches, chemins et preuves
+
+- Dans **Couches**, export JSON ou Markdown de toutes les familles, couches,
+  sources des noms, fichiers, options CLI et cibles exactes, anomalies liées
+  (y compris acceptées), classifications et preuves disponibles. Une API
+  publique n’est pas un exécutable sans lancement détecté. Une option CLI
+  déclarée par un exécutable lancé ne prouve pas l’exécution de cette option.
+  Les états décrivent la structure statique, pas une preuve d’exécution.
+  Actualiser les anciens rapports pour appliquer la classification corrigée.
+- Dans **Chemins et preuves**, export JSON ou Markdown du graphe orienté
+  intégral (y compris les connexions exécutable-module), des six axes
+  (preuves manquantes explicitement inconnues), références, reçus, différences
+  de révision et de la vue sélectionnée, séparément. Le graphe permet
+  d’explorer les chemins ; il ne prétend pas énumérer tous les parcours
+  possibles ni retracer l’exécution réelle. Aucun envoi hors du navigateur.
+
 ## Profils
 
 Un profil facultatif affine l'analyse d'un dépôt. Les profils ne sont pas dans

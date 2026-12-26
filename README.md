@@ -187,6 +187,23 @@ better, n, significant}]`). A receipt for another SHA makes its axes
 `stale`; one for another repository id is rejected. `receipt cargo-log`
 converts a `cargo test` log (GitHub Actions logs included) into a receipt.
 
+### Complete Layers and Paths & Evidence exports
+
+- In **Layers**, export the full inventory as JSON or Markdown: every family,
+  layer, file and name source, exact CLI flag target, associated anomaly
+  (including accepted ones), static member classification and available
+  execution evidence. A public API is distinct from an executable with no
+  detected launch. A flag declared by a launched executable does **not** prove
+  that the flag or layer has been exercised. The state labels are static
+  reachability judgments; only exact-revision receipts establish observation.
+  Refresh older reports to apply this corrected classification.
+- In **Paths & Evidence**, export JSON or Markdown containing every stored
+  directed connection, including executable-to-module edges, all six axes
+  (missing evidence explicitly unknown), source lines, receipts,
+  revision differences and the selected bounded view separately. The complete
+  graph permits further path searches; it is not an enumeration of every
+  possible walk or a runtime trace. Nothing is sent outside the browser.
+
 Proposed links are hypotheses (shared dependencies, co-changes, similar names)
 to check.
 
