@@ -43,10 +43,9 @@ def _targets(base, manifest, name):
     lib_path = os.path.join(base, lib.get("path", "src/lib.rs"))
     if os.path.exists(lib_path):
         targets.append({"kind": ["lib"], "name": lib.get("name", name.replace("-", "_")), "src_path": lib_path})
-    declared = {}
     for kind, key, sub in (("bin", "bin", "src/bin"), ("example", "example", "examples"), ("test", "test", "tests"), ("bench", "bench", "benches")):
         explicit = manifest.get(key, [])
-        names = set()
+        names, paths = set(), set()
         for t in explicit:
             tname = t.get("name")
             path = t.get("path")
@@ -59,13 +58,16 @@ def _targets(base, manifest, name):
                 path = os.path.join(base, path)
             targets.append({"kind": [kind], "name": tname, "src_path": path})
             names.add(tname)
-        declared[kind] = names
+            paths.add(os.path.normpath(path))
         if pkg.get(f"auto{key}s", True) is False:
             continue
-        if kind == "bin" and os.path.exists(os.path.join(base, "src", "main.rs")) and name not in names:
-            targets.append({"kind": ["bin"], "name": name, "src_path": os.path.join(base, "src", "main.rs")})
-        for tname, path in _auto(base, sub):
-            if tname not in names:
+        # Cargo suppresses automatic discovery by source path as well as
+        # by name. A renamed src/main.rs is still the same executable.
+        inferred = _auto(base, sub)
+        if kind == "bin":
+            inferred.insert(0, (name, os.path.join(base, "src", "main.rs")))
+        for tname, path in inferred:
+            if tname not in names and os.path.normpath(path) not in paths:
                 targets.append({"kind": [kind], "name": tname, "src_path": path})
     return [t for t in targets if t["name"] and os.path.exists(t["src_path"])]
 

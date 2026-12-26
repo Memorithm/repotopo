@@ -17,6 +17,7 @@ import ast
 import collections
 import json
 import os
+import posixpath
 import re
 import sys
 import tomllib
@@ -277,7 +278,8 @@ IMPORT_RE = re.compile(
 
 
 def _js_resolve(base_dir, spec, file_set):
-    path = os.path.normpath(os.path.join(base_dir, spec))
+    # Import specifiers and the walk inventory both use / on every OS.
+    path = posixpath.normpath(posixpath.join(base_dir, spec))
     if path in file_set:
         return path
     stem = re.sub(r"\.[cm]?js$", "", path)
@@ -350,7 +352,7 @@ def javascript(root, files):
         if isinstance(b, str):
             b = {meta.get("name", "cli").split("/")[-1]: b}
         for bname, bpath in (b or {}).items():
-            bins[os.path.normpath(os.path.join(d, bpath))] = (names[d], bname)
+            bins[posixpath.normpath(posixpath.join(d, bpath))] = (names[d], bname)
 
     for f in js:
         info = pkg_of(f)
