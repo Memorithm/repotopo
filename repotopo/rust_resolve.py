@@ -81,7 +81,7 @@ def test_spans(text):
 
 
 def _blank(segment):
-    return re.sub(r"[^\n]", " ", segment)
+    return "\n".join(" " * len(line) for line in segment.split("\n"))
 
 
 def split_tests(text):
@@ -104,7 +104,7 @@ class Lines:
     """Offset -> line number (1-based)."""
 
     def __init__(self, text):
-        self.nl = [i for i, c in enumerate(text) if c == "\n"]
+        self.nl = [m.start() for m in re.finditer("\n", text)]
 
     def __call__(self, offset):
         return bisect.bisect_right(self.nl, offset - 1) + 1
@@ -121,14 +121,14 @@ PROPTEST = re.compile(r"\bproptest!\s*\{")
 def unit_tests(text):
     """[(name, offset, ignored)] of the test functions in `text`."""
     out, seen = [], set()
-    for m in FN_WITH_ATTRS.finditer(text):
+    for m in FN_WITH_ATTRS.finditer(text) if "#[" in text else ():
         attrs = re.findall(r"#\[[^\]]*\]", m.group(1))
         if not any(TEST_ATTRS.match(a) for a in attrs):
             continue
         ignored = any(re.match(r"#\[\s*ignore\b", a) for a in attrs)
         out.append((m.group(2), m.start(2), ignored))
         seen.add(m.start(2))
-    for m in PROPTEST.finditer(text):
+    for m in PROPTEST.finditer(text) if "proptest!" in text else ():
         end = item_end(text, m.end() - 1)
         for f in re.finditer(r"\bfn\s+(\w+)", text[m.end():end]):
             off = m.end() + f.start(1)
@@ -204,9 +204,26 @@ def uses_of(text):
     return out
 
 
+def glob_uses_of(text):
+    """Only whole-crate globs matter to scan_refs; skip other use trees.
+
+    Use the original USE_STMT regex and expand_use parser so malformed,
+    aliased and nested trees have exactly the previous semantics.
+    """
+    if "*" not in text or "use" not in text:
+        return
+    for m in USE_STMT.finditer(text):
+        tree = m.group(2)
+        if "*" not in tree:
+            continue
+        for segs, _alias, glob in expand_use(tree):
+            if glob and len(segs) == 1:
+                yield segs[0]
+
+
 def aliases(text, idents):
     """Local names of workspace crates in a text (`use x as y;`)."""
-    return {b: a for a, b in ALIAS_STMT.findall(text) if a in idents}
+    return {b: a for a, b in ALIAS_STMT.findall(text) if a in idents} if "as" in text else {}
 
 
 def pub_names(text):
@@ -219,25 +236,54 @@ def top_names(text):
 
 def macro_defs(text):
     """[(name, exported)]."""
-    return [(m.group(2), "macro_export" in m.group(1)) for m in MACRO_DEF.finditer(text)]
+    return [(m.group(2), "macro_export" in m.group(1)) for m in MACRO_DEF.finditer(text)] if "macro_rules!" in text else []
 
 
 def macro_calls(text):
     out = {}
-    for m in MACRO_USE.finditer(text):
+    for m in MACRO_USE.finditer(text) if "!" in text else ():
         out.setdefault(m.group(1), m.start(1))
     return out
 
 
 def impls(text):
     """[(trait path segments, offset)]."""
-    return [(tuple(m.group(1).split("::")), m.start(1)) for m in IMPL_FOR.finditer(text)]
+    return [(tuple(m.group(1).split("::")), m.start(1)) for m in IMPL_FOR.finditer(text)] if "impl" in text else []
 
 
-def refs_at(text, prefix):
-    """(name, offset) reached by `prefix::name` or `prefix::{a, b::{..}}`."""
-    out = [(m.group(1), m.start()) for m in re.finditer(prefix + r"\s*::\s*(\w+)", text)]
-    for m in re.finditer(prefix + r"\s*::\s*\{", text):
+def _indexed_matches(pattern, text, positions):
+    """Match only known prefix offsets, preserving finditer's non-overlap rule.
+
+    PRESENT records the word start; the `$crate` regex may also start one
+    character earlier. Always try that earlier offset first, and then the
+    word offset (a preceding dollar may itself be excluded by lookbehind).
+    """
+    end = 0
+    for start in positions:
+        starts = (start - 1, start) if start and text[start - 1] == "$" else (start,)
+        for pos in starts:
+            if pos < end:
+                continue
+            match = pattern.match(text, pos)
+            if match:
+                end = match.end()
+                yield match
+                break
+
+
+def refs_at(text, prefix, positions=None):
+    """(name, offset) reached by `prefix::name` or `prefix::{a, b::{..}}`.
+
+    The optional sorted positions come from the single PRESENT scan. Keep
+    direct matches before tree matches, exactly as with the independent
+    regex scans, including first-reference order for diagnostics.
+    """
+    direct = re.compile(prefix + r"\s*::\s*(\w+)")
+    trees = re.compile(prefix + r"\s*::\s*\{")
+    direct_matches = direct.finditer(text) if positions is None else _indexed_matches(direct, text, positions)
+    tree_matches = trees.finditer(text) if positions is None else _indexed_matches(trees, text, positions)
+    out = [(m.group(1), m.start()) for m in direct_matches]
+    for m in tree_matches:
         i, depth, cur, parts = m.end(), 1, "", []
         while i < len(text) and depth > 0:
             ch = text[i]
@@ -373,7 +419,11 @@ class Resolution:
             if not text.strip():
                 continue
             local = self.local_idents(n, text, target=target)
-            present = set(PRESENT.findall(text))
+            present = {}
+            for match in PRESENT.finditer(text):
+                name = match.group(1)
+                if name in local or name in ("crate", "super"):
+                    present.setdefault(name, []).append(match.start(1))
             prefixes = []
             if not target:
                 prefixes.append((r"(?<![\w:])\$?crate", n, "crate"))
@@ -383,15 +433,15 @@ class Resolution:
                 if ident in present:
                     prefixes.append((r"(?<![\w:$])" + ident, c, ident))
             for rx, c, shown in prefixes:
-                for name, off in refs_at(text, rx):
+                for name, off in refs_at(text, rx, present.get(shown, ())):
                     nid, how = self.resolve(c, name)
                     if nid:
                         hit(nid, how, relp, lines(off))
                     elif how == "unresolved" and len(unresolved) < 50:
                         unresolved.append({"ref": f"{shown}::{name}", "path": relp, "line": lines(off)})
-            for segs, _alias, glob, _pub, _off in uses_of(text):
-                if glob and len(segs) == 1 and segs[0] in local:
-                    c = local[segs[0]]
+            for crate_ident in glob_uses_of(text):
+                if crate_ident in local:
+                    c = local[crate_ident]
                     for name, nid in self.root_items.get(c, {}).items():
                         if len(name) >= 4 and name not in self.mods.get(c, ()):
                             m = re.search(r"(?<![\w:])" + re.escape(name) + r"\b", text)
