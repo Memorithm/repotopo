@@ -72,16 +72,33 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Paths, Dir: string;
+  Paths, Rest, Entry, Kept, Dir: string;
   P: Integer;
 begin
   if CurUninstallStep <> usPostUninstall then exit;
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Paths) then exit;
-  Dir := ExpandConstant('{app}');
-  P := Pos(';' + Uppercase(Dir), Uppercase(Paths));
-  if P > 0 then
+  { Remove only entries equal to the install folder (case-insensitive), keep the rest as is. }
+  Dir := Uppercase(RemoveBackslashUnlessRoot(ExpandConstant('{app}')));
+  Rest := Paths;
+  Kept := '';
+  while Rest <> '' do
   begin
-    Delete(Paths, P, Length(Dir) + 1);
-    RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Paths);
+    P := Pos(';', Rest);
+    if P > 0 then
+    begin
+      Entry := Copy(Rest, 1, P - 1);
+      Delete(Rest, 1, P);
+    end else
+    begin
+      Entry := Rest;
+      Rest := '';
+    end;
+    if (Entry <> '') and (Uppercase(RemoveBackslashUnlessRoot(Trim(Entry))) <> Dir) then
+    begin
+      if Kept <> '' then Kept := Kept + ';';
+      Kept := Kept + Entry;
+    end;
   end;
+  if Kept <> Paths then
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Kept);
 end;

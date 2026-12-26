@@ -65,6 +65,14 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           if (-not (($userPath -split ';') -contains $app)) { throw 'not added to the user PATH' }
+          # Uninstall removes exactly that PATH entry and keeps a look-alike one.
+          $decoy = "$app\bin"
+          [Environment]::SetEnvironmentVariable('Path', "$decoy;$userPath", 'User')
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep -Seconds 3
+          $after = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          if ($after -contains $app) { throw 'install folder left on the user PATH' }
+          if (-not ($after -contains $decoy)) { throw 'uninstall damaged another PATH entry' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: RepoTopo-Setup
