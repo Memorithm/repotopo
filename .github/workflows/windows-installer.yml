@@ -2,7 +2,7 @@ name: windows-installer
 
 # Builds RepoTopo-Setup.exe (self-contained: embeddable Python + MinGit),
 # installs it silently and runs an analysis with the installed copy only.
-# A manual run on main with `release` publishes it as a GitHub release asset.
+# Main pushes publish after tests and a silent-install smoke; PRs never publish.
 
 on:
   pull_request:
@@ -30,6 +30,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,6 +40,7 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/build.ps1
       - name: Compile the installer (Inno Setup 6)
+        id: package
         shell: pwsh
         run: |
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
@@ -49,7 +52,9 @@ jobs:
           $version = (Select-String -Path repotopo/__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
           & $iscc "/DAppVersion=$version" packaging/windows/repotopo.iss
           if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'invalid release version' }
           "VERSION=$version" >> $env:GITHUB_ENV
+          "version=$version" >> $env:GITHUB_OUTPUT
           (Get-FileHash -Algorithm SHA256 dist/RepoTopo-Setup.exe).Hash.ToLower() + '  RepoTopo-Setup.exe' |
             Set-Content -Encoding ascii dist/RepoTopo-Setup.exe.sha256
           Get-Content dist/RepoTopo-Setup.exe.sha256
@@ -60,8 +65,9 @@ jobs:
           $app = Join-Path $env:LOCALAPPDATA 'Programs\RepoTopo'
           # No system Python or Git: only what the installer brought.
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
-          & "$app\repotopo.cmd" --version
-          if ($LASTEXITCODE -ne 0) { throw 'installed command failed' }
+          $installed = & "$app\repotopo.cmd" --version
+          if ($LASTEXITCODE -ne 0 -or $installed -ne "repotopo $env:VERSION") { throw 'installed version mismatch' }
+          Write-Host $installed
           Set-Location $env:RUNNER_TEMP
           & "$app\repotopo.cmd" local $env:GITHUB_WORKSPACE --repo acme/demo --weeks 0 --offline --out out
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path out/index.html)) { throw 'analysis failed' }
@@ -81,30 +87,53 @@ jobs:
           path: dist/
           retention-days: 30
 
-  release:
+  qualification:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - run: node --test tests/test_export.js tests/test_operation.js
+      - name: Check publication script syntax
+        run: bash -n packaging/windows/publish-release.sh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: RepoTopo-Setup
           path: dist
-      - name: Publish release asset
+      - name: Verify the actual Windows installer and checksum without publishing
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash packaging/windows/publish-release.sh --check-only
+
+  release:
+    needs: [build, qualification]
+    if: github.repository == 'Memorithm/repotopo' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: repotopo-public-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: RepoTopo-Setup
+          path: dist
+      - name: Publish the tested installer at the stable Releases URL
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -eu
-          version=$(curl -fsSL "https://raw.githubusercontent.com/${REPO}/${SHA}/repotopo/__init__.py" | sed -n 's/^__version__ = "\(.*\)"/\1/p')
-          tag="v${version}"
-          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/RepoTopo-Setup.exe dist/RepoTopo-Setup.exe.sha256 --clobber --repo "$REPO"
-          else
-            gh release create "$tag" dist/RepoTopo-Setup.exe dist/RepoTopo-Setup.exe.sha256 --repo "$REPO" \
-              --target "$SHA" --title "RepoTopo ${version}" \
-              --notes "Windows installer (self-contained: Python and Git included, no administrator rights). Download RepoTopo-Setup.exe and run it."
-          fi
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash packaging/windows/publish-release.sh

@@ -23,6 +23,8 @@ exporter; see `receipt_from_cargo_log` for `cargo test` output):
      "generated_at": "2026-12-26T10:00:00Z",
      "tests": [{"name": "module::tests::case", "crate": "crate", "status": "passed"}],
      "counters": {"crate::module": 120, "crate::a>crate::b": 45},
+     "outputs": [{"name": "build.zip", "sha256": "<64 hex>", "bytes": 123,
+                  "kind": "github-actions-artifact-archive", "summary": "Build artifact metadata"}],
      "decision": {"crate::module": {"share": 0.31, "metric": "answers"}},
      "ablation": [{"target": "crate::module", "metric": "dev_bpb", "with": 3.50,
                    "without": 3.62, "better": "lower", "n": 3, "significant": true}]}
@@ -60,39 +62,65 @@ def _validate(rec, repo, repo_id):
     sha = str(rec.get("sha", ""))
     if not SHA_RE.match(sha):
         return "sha"
-    if rec.get("repo") and repo and rec["repo"].lower() != repo.lower():
+    if rec.get("repo") is not None and (not isinstance(rec["repo"], str) or
+                                         (repo and rec["repo"].lower() != repo.lower())):
         return "repo"
-    if repo_id is not None and rec.get("repo_id") is not None and int(rec["repo_id"]) != int(repo_id):
-        return "repo_id"
+    if repo_id is not None and rec.get("repo_id") is not None:
+        try:
+            if int(rec["repo_id"]) != int(repo_id):
+                return "repo_id"
+        except (ValueError, TypeError):
+            return "repo_id"
     if rec.get("kind") not in ("ci", "trace", "ablation"):
         return "kind"
     return None
 
 
-def load_receipts(dirs, repo, repo_id, sha, limit_bytes=20_000_000):
-    """Receipts from folders (profile `receipts/`, `--receipts`). Returns
-    (accepted, rejected): accepted ones carry `current` (same SHA)."""
-    accepted, rejected = [], []
+def load_receipts(dirs, repo, repo_id, sha, limit_bytes=20_000_000, capture=None):
+    """Load bounded receipts; optionally capture exact accepted raw bytes by SHA.
+
+    Capture is for a private report-local bundle, never for JSON exports. Raw
+    malformed/foreign files are not retained, and duplicate content is counted once.
+    """
+    accepted, rejected, seen = [], [], set()
+    captured_bytes = sum(len(b) for b in capture.values()) if capture is not None else 0
     for d in [x for x in dirs if x and os.path.isdir(x)]:
         for fname in sorted(os.listdir(d)):
             if not fname.endswith(".json"):
                 continue
             path = os.path.join(d, fname)
-            if os.path.islink(path) or os.path.getsize(path) > limit_bytes:
+            try:
+                if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) > limit_bytes:
+                    rejected.append({"file": fname, "why": "size"})
+                    continue
+                with open(path, "rb") as handle:
+                    blob = handle.read(limit_bytes + 1)
+            except OSError:
+                rejected.append({"file": fname, "why": "unreadable"})
+                continue
+            if len(blob) > limit_bytes:
                 rejected.append({"file": fname, "why": "size"})
                 continue
-            with open(path, "rb") as handle:
-                blob = handle.read()
             try:
                 rec = json.loads(blob)
-            except ValueError:
+            except (ValueError, UnicodeDecodeError):
                 rejected.append({"file": fname, "why": "json"})
                 continue
             why = _validate(rec, repo, repo_id)
             if why:
                 rejected.append({"file": fname, "why": why})
                 continue
-            rec["id"] = hashlib.sha256(blob).hexdigest()[:12]
+            digest = hashlib.sha256(blob).hexdigest()
+            if digest in seen:
+                continue
+            seen.add(digest)
+            if capture is not None and digest not in capture:
+                captured_bytes += len(blob)
+                if captured_bytes > 128 * 1024 * 1024 or len(capture) >= 1000:
+                    raise ValueError("external receipt bundle exceeds local size/count limit")
+                capture[digest] = blob
+            rec["sha256"] = digest
+            rec["id"] = digest[:12]
             rec["file"] = fname
             rec["current"] = rec["sha"] == sha
             accepted.append(rec)
@@ -156,6 +184,30 @@ def _edge_tested(ta, tb):
 
 def _cfg_features(cfgs):
     return sorted({f for c in cfgs for f in re.findall(r"feature\s*=\s*\"?(\w[\w-]*)?", c) if f})
+
+
+def receipt_outputs(receipt):
+    """Bounded, *receipt-reported* output metadata; no artifact is fetched.
+    An exact-SHA output receipt does not prove normal runtime behavior.
+    """
+    raw = receipt.get("outputs")
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:32]:
+        if not isinstance(item, dict):
+            continue
+        name, digest, size = item.get("name"), item.get("sha256"), item.get("bytes")
+        if (not isinstance(name, str) or not 1 <= len(name) <= 256
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or type(size) is not int or not 0 <= size <= 1 << 50):
+            continue
+        kind = item.get("kind")
+        summary = item.get("summary")
+        out.append({"name": name, "sha256": digest, "bytes": size,
+                    "kind": kind[:120] if isinstance(kind, str) else "",
+                    "summary": summary[:800] if isinstance(summary, str) else ""})
+    return out
 
 
 def compute(data, receipts, sha):
@@ -347,10 +399,11 @@ def compute(data, receipts, sha):
             for k in [k for k, v in ax.items() if v["s"] == "unknown" and "ref" not in v]:
                 del ax[k]  # unknown is the default: the reader fills it in
 
-    summary = [{"id": r["id"], "file": r["file"], "kind": r["kind"], "sha": r["sha"], "current": fresh(r),
+    summary = [{"id": r["id"], "sha256": r.get("sha256"), "file": r["file"], "kind": r["kind"], "sha": r["sha"], "current": fresh(r),
                 "entry": r.get("entry"), "source": r.get("source", {}), "generated_at": r.get("generated_at"),
                 "tests": len(r.get("tests", [])), "counters": len(r.get("counters", {})),
-                "decision": len(r.get("decision", {})), "ablation": len(r.get("ablation", []))} for r in receipts]
+                "decision": len(r.get("decision", {})), "ablation": len(r.get("ablation", [])),
+                "outputs": receipt_outputs(r)} for r in receipts]
     return {"nodes": out_nodes, "edges": out_edges, "receipts": summary}
 
 

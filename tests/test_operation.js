@@ -23,7 +23,7 @@ test('operation shows documented output, static evidence and only safe embedded 
   {id:'example:x:two',kind:'example',status:'workflow',wf:['ci.yml']},
   {id:'test:x:fixture',kind:'test'}]},
   axes:{nodes:{'bin:x:one':{observed:{s:'proven',ref:{sha:'b'}}},'example:x:two':{observed:{s:'proven',ref:{sha:'a'},why:'receipt'}}},
-   receipts:[{id:'one',current:true,sha:'a',counters:2},{id:'old',current:true,sha:'b'}]},
+   receipts:[{id:'one',current:true,sha:'a',counters:2,source:{url:'https://example.invalid/run'},outputs:[{name:'build.zip',sha256:'c'.repeat(64),bytes:42,kind:'artifact',summary:'reported metadata'}]},{id:'old',current:true,sha:'b'}]},
   preview:{descriptions:[{path:'README',text:malicious}],documents:[],
    artifacts:[{path:'ci.yml',line:9,name:'report',output:'out/report.json'}],
    examples:[{kind:'command',text:malicious,path:'README',line:5}],
@@ -41,6 +41,8 @@ test('operation shows documented output, static evidence and only safe embedded 
  assert.equal(flatten(ids.opScreens).filter(e=>e.tagName==='img').length,1);
  assert.equal(flatten(ids.opScreens).find(e=>e.tagName==='img').src,'data:image/png;base64,YWJj');
  assert.ok(flatten(ids.opReceipts).some(e=>e.textContent.includes(L('ui.operation.stale'))));
+ assert.ok(flatten(ids.opReceipts).some(e=>e.textContent.includes('build.zip')));
+ assert.ok(flatten(ids.opReceipts).some(e=>e.textContent.includes('c'.repeat(64))));
  ids.opSearch.value='two';ids.opSearch.oninput();assert.equal(ids.opEntries.childNodes.length,1);
 });
 test('gallery buttons send exact refresh/delete requests and require user confirmation',async()=>{
