@@ -21,8 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-installer-${{ github.ref }}
-  cancel-in-progress: true
+  # A manual release run must not cancel the push run on main (or the reverse):
+  # only successive pushes to the same pull request replace each other.
+  group: windows-installer-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
