@@ -167,7 +167,7 @@
  "prompt.lot1": "Lot 1 — CI qui passe sans rien vérifier :",
  "prompt.lot2": "Lot 2 — modules orphelins, travail récent non raccordé, cartes devenues fausses :",
  "prompt.lot3": "Lot 3 — îlots atteints seulement par des tests, couches non raccordées, cycles :",
- "prompt.lot4": "Lot 4 — hygiène (faible gravité) : {cats}. Pour un exécutable jamais lancé, n'ajoute un essai `--help` que si son aide existe ; sinon choisis des arguments sûrs en lisant son point d'entrée.",
+ "prompt.lot4": "Lot 4 — hygiène (faible gravité) : {cats}. Pour un exécutable sans référence de lancement détectée, n'ajoute un essai `--help` que si son aide existe ; sinon choisis des arguments sûrs en lisant son point d'entrée.",
  "prompt.more": "- … et {n} autres de même gravité (voir le rapport).",
  "prompt.rules": "Lis d'abord les consignes du dépôt (AGENTS.md, CLAUDE.md, CONTRIBUTING) et respecte-les. Chaque raccord ajoute un test qui exerce le nouveau chemin, et passe les vérifications locales (format, lint, tests).",
  "prompt.sub.break": "  Rupture : `{a}` → `{b}` ({where}).",

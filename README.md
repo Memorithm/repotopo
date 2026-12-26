@@ -159,7 +159,7 @@ resolved (`path`, `reexport`, `macro`, `glob`, `impl`).
 
 ### Module statuses
 
-product · launched in CI or by a launcher · executable never launched · public
+product · launched in CI or by a launcher · executable with no detected launch · public
 API (library) · tests in CI · tests only · dead chain · orphan. A re-export
 facade is never treated as dead code. *Consumer* (product, workflow, API…)
 and *tested* (CI, local, none) are two separate fields: a module with no

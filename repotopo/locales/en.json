@@ -167,7 +167,7 @@
  "prompt.lot1": "Batch 1 — CI that passes without checking anything:",
  "prompt.lot2": "Batch 2 — orphan modules, recent work not wired in, maps that became false:",
  "prompt.lot3": "Batch 3 — islands reached only by tests, unwired layers, cycles:",
- "prompt.lot4": "Batch 4 — hygiene (low severity): {cats}. For an executable that is never run, only add a `--help` smoke test if its help exists; otherwise choose safe arguments by reading its entry point.",
+ "prompt.lot4": "Batch 4 — hygiene (low severity): {cats}. For an executable with no detected launch reference, only add a `--help` smoke test if its help exists; otherwise choose safe arguments by reading its entry point.",
  "prompt.more": "- … and {n} more of the same severity (see the report).",
  "prompt.rules": "First read the repository's instructions (AGENTS.md, CLAUDE.md, CONTRIBUTING) and follow them. Each wiring change adds a test that exercises the new path, and passes the local checks (format, lint, tests).",
  "prompt.sub.break": "  Break: `{a}` → `{b}` ({where}).",

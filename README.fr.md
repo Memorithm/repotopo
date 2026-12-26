@@ -159,7 +159,7 @@ méthode de résolution (`path`, `reexport`, `macro`, `glob`, `impl`).
 
 ### Statuts d'un module
 
-produit · lancé en CI ou par un lanceur · exécutable jamais lancé · API
+produit · lancé en CI ou par un lanceur · exécutable sans lancement détecté · API
 publique (bibliothèque) · tests en CI · tests seulement · chaîne morte ·
 orphelin. Une façade de réexport n'est jamais traitée comme du code mort.
 *Consommateur* (produit, workflow, API…) et *testé* (CI, local, aucun) sont deux
