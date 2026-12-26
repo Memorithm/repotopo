@@ -167,7 +167,10 @@ def call(name, args):
         text += [f"- [{i['severity']}] {i['title']} — {i['fix']}" for i in d["new"]] or ["- none"]
         text += ["Resolved:"] + ([f"- {i['title']}" for i in d["resolved"]] or ["- none"])
         return "\n".join(text), {"new": d["new"], "resolved": d["resolved"]}
-    report = _latest(args.get("repo"), args.get("report"))
+    if name == "diff_revisions" and args.get("base") and args.get("head"):
+        report, _out = engine.compare(args["base"], args["head"], progress=lambda m: print(m, file=sys.stderr, flush=True))
+    else:
+        report = _latest(args.get("repo"), args.get("report"))
     lang = args.get("lang") if args.get("lang") in i18n.LANGS else i18n.DEFAULT
     axes = report.get("axes") or {}
 
@@ -216,8 +219,6 @@ def call(name, args):
                          for i in out)
         return text or "no anomaly", {"repo": report["repo"], "sha": report["head"]["sha"], "anomalies": out}
     if name == "diff_revisions":
-        if args.get("base") and args.get("head"):
-            report, _out = engine.compare(args["base"], args["head"], progress=lambda m: print(m, file=sys.stderr, flush=True))
         d = report.get("diff") or {}
         res = {"base": (d.get("base") or {}).get("sha"), "head": report["head"]["sha"],
                "edges_added": d.get("edges_added", []), "edges_removed": d.get("edges_removed", []),

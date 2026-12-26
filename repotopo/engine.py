@@ -151,8 +151,10 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
                for lang in i18n.LANGS}
     prompt = prompts[i18n.DEFAULT]
     tool = store.tool_identity()
-    params = {"weeks": weeks, "base": diff["base"]["sha"] if diff else None}
-    provenance = {"repo": repo, "repo_id": repo_id, "repo_node_id": (identity or {}).get("node_id"),
+    # The key holds the *requested* base: the automatic one (the parent commit) follows
+    # from the SHA, so a lookup made before the analysis computes the same key.
+    params = {"weeks": weeks, "base": base}
+    provenance = {"base_sha": diff["base"]["sha"] if diff else None, "repo": repo, "repo_id": repo_id, "repo_node_id": (identity or {}).get("node_id"),
                   "private": (identity or {}).get("private"), "sha": sha, "ref": ref, "tool": tool,
                   "profile": store.profile_digest(pdir), "graph_version": store.GRAPH_VERSION, "params": params,
                   "receipts": [r["id"] for r in receipts], "receipts_rejected": rejected}

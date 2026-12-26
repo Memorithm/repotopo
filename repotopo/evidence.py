@@ -163,8 +163,12 @@ def compute(data, receipts, sha):
     wf_by = {w["id"]: w for w in data["workflows"]}
     builds = _crate_builds(data)
     nodes = {n["id"]: n for n in data["nodes"]}
-    current = [r for r in receipts if r.get("current")]
-    stale = [r for r in receipts if not r.get("current")]
+    # Freshness is judged against the revision being computed, not the flag set when
+    # the receipts were loaded (the same list serves the head and the base).
+    def fresh(r):
+        return r.get("sha") == sha if sha else bool(r.get("current"))
+    current = [r for r in receipts if fresh(r)]
+    stale = [r for r in receipts if not fresh(r)]
 
     def rec_ref(r):
         return {"receipt": r["id"], "kind": r["kind"], "entry": r.get("entry"), "source": r.get("source", {}),
@@ -343,7 +347,7 @@ def compute(data, receipts, sha):
             for k in [k for k, v in ax.items() if v["s"] == "unknown" and "ref" not in v]:
                 del ax[k]  # unknown is the default: the reader fills it in
 
-    summary = [{"id": r["id"], "file": r["file"], "kind": r["kind"], "sha": r["sha"], "current": r["current"],
+    summary = [{"id": r["id"], "file": r["file"], "kind": r["kind"], "sha": r["sha"], "current": fresh(r),
                 "entry": r.get("entry"), "source": r.get("source", {}), "generated_at": r.get("generated_at"),
                 "tests": len(r.get("tests", [])), "counters": len(r.get("counters", {})),
                 "decision": len(r.get("decision", {})), "ablation": len(r.get("ablation", []))} for r in receipts]
@@ -356,8 +360,9 @@ def changes(base, head):
     for kind in ("nodes", "edges"):
         for k in sorted(set(base.get(kind, {})) & set(head.get(kind, {}))):
             for axis in AXES:
-                a = base[kind][k].get(axis, {}).get("s")
-                b = head[kind][k].get(axis, {}).get("s")
-                if a and b and a != b:
+                # Unknown axes are omitted from the JSON: a missing axis is `unknown`.
+                a = base[kind][k].get(axis, {}).get("s") or "unknown"
+                b = head[kind][k].get(axis, {}).get("s") or "unknown"
+                if a != b:
                     out.append({"id": k, "kind": kind[:-1], "axis": axis, "from": a, "to": b})
     return out

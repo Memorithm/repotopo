@@ -188,6 +188,25 @@ class Receipts(unittest.TestCase):
         self.assertNotIn("efficacy", n)  # unknown (default, filled in by readers)
         self.assertEqual(mcp.full_axes(n)["efficacy"]["s"], "unknown")
 
+    def test_freshness_follows_the_computed_revision(self):
+        _receipt(self.rdir, "head.json", counters={"libx::deep": 4})
+        recs, _ = evidence.load_receipts([self.rdir], "acme/demo", None, "a" * 40)
+        self.assertTrue(recs[0]["current"])
+        base = evidence.compute(self.data, recs, "b" * 40)  # same list, base revision
+        head = evidence.compute(self.data, recs, "a" * 40)
+        self.assertEqual(base["nodes"]["libx::deep"]["observed"]["s"], "stale")
+        self.assertFalse(base["receipts"][0]["current"])
+        self.assertEqual(head["nodes"]["libx::deep"]["observed"]["s"], "proven")
+        ch = [c for c in evidence.changes(base, head) if c["id"] == "libx::deep" and c["axis"] == "observed"]
+        self.assertEqual((ch[0]["from"], ch[0]["to"]), ("stale", "proven"))
+
+    def test_changes_include_implicit_unknown(self):
+        base = {"nodes": {"m": {"declared": {"s": "proven"}}}, "edges": {}}
+        head = {"nodes": {"m": {"declared": {"s": "proven"}, "observed": {"s": "proven"}}}, "edges": {}}
+        self.assertEqual(evidence.changes(base, head),
+                         [{"id": "m", "kind": "node", "axis": "observed", "from": "unknown", "to": "proven"}])
+        self.assertEqual(evidence.changes(head, base)[0]["to"], "unknown")
+
     def test_cargo_log_receipt(self):
         log = ("2026-12-26T10:34:33.0429240Z \x1b[1m\x1b[32m     Running\x1b[0m unittests src/lib.rs "
                "(target/debug/deps/libx-0123abcd4567ef89)\n"
@@ -331,6 +350,21 @@ class PathsAndMcp(unittest.TestCase):
         _, st = mcp.call("get_evidence", {"report": self.rid, "id": "island"})
         self.assertEqual(st["axes"]["tested"]["s"], "proven")
         self.assertEqual(set(st["axes"]), set(evidence.AXES))
+
+    def test_cache_lookup_matches_the_stored_key_with_an_automatic_base(self):
+        prov = self.report["provenance"]
+        self.assertIsNone(prov["params"]["base"])
+        self.assertEqual(len(prov["base_sha"]), 40)  # the parent commit was compared
+        out, _ = engine.cached("acme/demo", {"id": 7}, self.report["head"]["sha"], engine.profile_dir("acme/demo"),
+                               {"weeks": 0, "base": None})
+        self.assertIsNotNone(out)
+
+    def test_diff_revisions_with_explicit_revisions_needs_no_report(self):
+        with mock.patch.object(engine, "compare", return_value=(self.report, "/x")) as cmp, \
+                mock.patch.object(mcp, "_latest", side_effect=AssertionError("not used")):
+            _, st = mcp.call("diff_revisions", {"base": "acme/demo@a", "head": "acme/demo@b"})
+        cmp.assert_called_once()
+        self.assertIn(["libx::quiet", "libx::deep"], st["edges_added"])
 
     def test_reports_are_found_by_id_not_name(self):
         with mock.patch.object(fetch, "repo_identity", return_value={"id": 8}):
