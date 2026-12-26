@@ -10,10 +10,33 @@ structure 3D animée, serveur MCP, ligne de commande.
 Python 3.11+, bibliothèque standard seulement. Rien du dépôt analysé n'est
 exécuté (lecture statique, clone nu sans hooks ni sous-modules).
 
+## Installation
+
+Une commande, sans droits administrateur ni dépendance (Python 3.11+ et git
+requis) :
+
+```bash
+# Linux, macOS
+curl -fsSL https://raw.githubusercontent.com/Memorithm/repotopo/main/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Memorithm/repotopo/main/install.ps1 | iex
+```
+
+L'installeur utilise `uv` ou `pipx` s'ils sont présents, sinon un
+environnement virtuel privé (`~/.local/share/repotopo`,
+`%LOCALAPPDATA%\repotopo`), et met la commande `repotopo` dans le PATH.
+`REPOTOPO_REF` épingle un tag ou un commit complet. Le script est court :
+lisez-le avant si vous préférez. Équivalent à la main :
+`pipx install https://github.com/Memorithm/repotopo/archive/main.zip`. Sans
+installer : `python3 -m repotopo …` depuis un clone.
+
 ## Démarrage
 
 ```bash
-python3 -m repotopo serve            # http://127.0.0.1:8765/
+repotopo serve --open                # http://127.0.0.1:8765/
 ```
 
 Saisir `owner/repo`, `owner/repo@branche`, `owner/repo@pull/123/head` ou une
@@ -28,13 +51,13 @@ de commande ou le disque.
 ## Ligne de commande
 
 ```bash
-python3 -m repotopo analyze owner/repo [--weeks 8] [--base REV] [--force]
-python3 -m repotopo compare owner/repo@main owner/repo@ma-branche
-python3 -m repotopo local CHEMIN --repo owner/repo [--rev SHA] [--out DOSSIER] \
+repotopo analyze owner/repo [--weeks 8] [--base REV] [--force]
+repotopo compare owner/repo@main owner/repo@ma-branche
+repotopo local CHEMIN --repo owner/repo [--rev SHA] [--out DOSSIER] \
     [--receipts DOSSIER] [--repo-id ID | --offline]
-python3 -m repotopo receipt cargo-log JOURNAL --repo owner/repo --sha SHA_COMPLET \
+repotopo receipt cargo-log JOURNAL --repo owner/repo --sha SHA_COMPLET \
     [--repo-id ID] [--source URL] [--entry ID] [--out FICHIER]
-python3 -m repotopo mcp
+repotopo mcp
 ```
 
 Chaque analyse produit `index.html` (page autonome, hors ligne), `report.json`,
@@ -45,7 +68,7 @@ Chaque analyse produit `index.html` (page autonome, hors ligne), `report.json`,
 `.mcp.json` à la racine déclare le serveur pour Claude Code. Ailleurs :
 
 ```json
-{"mcpServers": {"repotopo": {"command": "python3", "args": ["-m", "repotopo", "mcp"], "cwd": "/chemin/vers/repotopo"}}}
+{"mcpServers": {"repotopo": {"command": "repotopo", "args": ["mcp"]}}}
 ```
 
 Outils : `analyze_repo`, `list_issues`, `suggest_links`, `get_prompt`,
@@ -157,7 +180,7 @@ ce dépôt : `REPOTOPO_PROFILES` désigne leur dossier racine, organisé en
   code change).
 
 ```bash
-REPOTOPO_PROFILES=~/mes-profils python3 -m repotopo analyze owner/repo
+REPOTOPO_PROFILES=~/mes-profils repotopo analyze owner/repo
 ```
 
 Un profil peut contenir des éléments privés : gardez-le dans un dépôt privé.

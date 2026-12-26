@@ -13,7 +13,7 @@ import json
 import os
 import sys
 
-from . import engine, evidence, fetch
+from . import __version__, engine, evidence, fetch
 
 
 def _say(msg):
@@ -22,6 +22,7 @@ def _say(msg):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="repotopo", description="Topology analysis of GitHub repositories")
+    ap.add_argument("--version", action="version", version=f"repotopo {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("analyze", help="fetch and analyze a GitHub repository")
     a.add_argument("repo")
@@ -44,6 +45,7 @@ def main(argv=None):
     c.add_argument("head")
     s = sub.add_parser("serve", help="local web window (127.0.0.1)")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--open", action="store_true", help="open the window in the default browser")
     sub.add_parser("mcp", help="MCP server on stdio")
     rc = sub.add_parser("receipt", help="build an execution receipt")
     rcs = rc.add_subparsers(dest="rcmd", required=True)
@@ -79,7 +81,7 @@ def main(argv=None):
         print(os.path.join(out, "index.html"))
     elif args.cmd == "serve":
         from . import server
-        server.serve(args.port)
+        server.serve(args.port, open_browser=args.open)
     elif args.cmd == "mcp":
         from . import mcp
         mcp.main()
