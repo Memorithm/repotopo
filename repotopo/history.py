@@ -191,6 +191,8 @@ def structure_diff(base, head):
         a, b = bn[k]["status"], hn[k]["status"]
         if a != b:
             changes.append({"id": k, "from": a, "to": b, "better": rank[b] < rank[a]})
+    be = {(a, b) for a, b, _ in base["edges"]} | {(t["id"], m) for t in base["targets"] for m in t["uses"]}
+    he = {(a, b) for a, b, _ in head["edges"]} | {(t["id"], m) for t in head["targets"] for m in t["uses"]}
     bf = {(t["id"], f) for t in base["targets"] for f in t.get("flags", [])}
     hf = {(t["id"], f) for t in head["targets"] for f in t.get("flags", [])}
     return {
@@ -201,6 +203,8 @@ def structure_diff(base, head):
         "flags_added": sorted(f"{t.split(':')[-1]} {f}" for t, f in hf - bf),
         "flags_removed": sorted(f"{t.split(':')[-1]} {f}" for t, f in bf - hf),
         "status_changes": changes,
+        "edges_added": sorted([a, b] for a, b in he - be),
+        "edges_removed": sorted([a, b] for a, b in be - he),
         "loc_delta": sum(n["loc"] for n in hn.values()) - sum(n["loc"] for n in bn.values()),
     }
 

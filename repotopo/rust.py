@@ -13,6 +13,9 @@ import os
 import re
 import subprocess
 
+from . import rust_resolve as rr
+from .rust_resolve import Resolution
+
 TEXT_SUFFIXES = (".rs", ".yml", ".yaml", ".sh", ".py", ".toml", ".md")
 
 
@@ -28,8 +31,9 @@ def strip_tests(text):
     return text[: match.start()] if match else text
 
 
-CHAR_LIT = re.compile(r"'(?:\\.|[^\\'\n])'")
-RAW_STR = re.compile(r'b?r(#*)"')
+TOKEN_START = re.compile(r"//|/\*|(?<![\w])b?r#*\"|(?<![\w])b\"|\"|'(?:\\.|[^\\'\n])'")
+BLOCK = re.compile(r"/\*|\*/")
+STR_BODY = re.compile(r'(?:\\.|[^"\\])*"', re.S)
 
 
 def strip_comments(text):
@@ -37,48 +41,52 @@ def strip_comments(text):
     keeping line breaks: a path cited in a string or a
     comment is not a use."""
     out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == "/" and text.startswith("//", i):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
-        if c == "/" and text.startswith("/*", i):
-            depth, i = 1, i + 2
-            while i < n and depth:
-                if text.startswith("/*", i):
-                    depth, i = depth + 1, i + 2
-                elif text.startswith("*/", i):
-                    depth, i = depth - 1, i + 2
-                else:
-                    if text[i] == "\n":
-                        out.append("\n")
-                    i += 1
-            continue
-        if c in "rb" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            m = RAW_STR.match(text, i)
-            if m:
-                end = text.find('"' + m.group(1), m.end())
-                end = n if end < 0 else end + 1 + len(m.group(1))
-                out.append('""' + "\n" * text.count("\n", i, end))
-                i = end
-                continue
-        if c == '"':
-            j = i + 1
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            out.append('""' + "\n" * text.count("\n", i, j))
-            i = j + 1
-            continue
-        if c == "'":
-            m = CHAR_LIT.match(text, i)
-            if m:
-                out.append("' '")
-                i = m.end()
-                continue
-        out.append(c)
-        i += 1
+    while True:
+        m = TOKEN_START.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+        tok, j = m.group(0), m.start()
+        if tok == "//":
+            e = text.find("\n", j)
+            i = n if e < 0 else e
+        elif tok == "/*":
+            depth, k = 1, m.end()
+            while depth:
+                mm = BLOCK.search(text, k)
+                if not mm:
+                    k = n
+                    break
+                depth += 1 if mm.group(0) == "/*" else -1
+                k = mm.end()
+            out.append("\n" * text.count("\n", j, k))
+            i = k
+        elif tok[0] == "'":
+            out.append("' '")
+            i = m.end()
+        elif "r" in tok:
+            hashes = tok.count("#")
+            e = text.find('"' + "#" * hashes, m.end())
+            e = n if e < 0 else e + 1 + hashes
+            out.append('""' + "\n" * text.count("\n", j, e))
+            i = e
+        else:
+            mm = STR_BODY.match(text, m.end())
+            e = mm.end() if mm else n
+            out.append('""' + "\n" * text.count("\n", j, e))
+            i = e
     return "".join(out)
+
+
+_STRIPPED = {}
+
+
+def stripped(path):
+    """Comment-free text of a file, cached for one extraction."""
+    if path not in _STRIPPED:
+        _STRIPPED[path] = strip_comments(rd(path))
+    return _STRIPPED[path]
 
 
 def loc(text):
@@ -133,6 +141,7 @@ def cargo_metadata(root):
     return cargo_lite.metadata(root)
 
 
+MOD_ITEM = re.compile(r"^[ \t]*(?:#\[[^\]]*\]\s*)*(pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
 MOD_DECL = re.compile(r"^\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
 PATH_ATTR = re.compile(r"#\[path\s*=\s*\"([^\"]+)\"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
 
@@ -147,7 +156,7 @@ def _target_files(src_path):
         if path in seen or not os.path.isfile(path):
             continue
         seen.append(path)
-        text = strip_comments(rd(path))
+        text = stripped(path)
         name = os.path.basename(path)
         # Submodule folder: the file's own folder for main.rs, lib.rs and
         # mod.rs; otherwise the sibling `name/` folder.
@@ -205,11 +214,102 @@ def cargo_commands(text, packages=None):
     return out
 
 
+VALUE_FLAGS = {"--features", "-F", "-j", "--jobs", "--target", "--profile", "--target-dir", "--manifest-path",
+               "--color", "--message-format", "-Z", "--config"}
+
+
+def triggers(text):
+    """Workflow events, in block form (`pull_request:`, `- push`) or flow form (`on: [pull_request, push]`)."""
+    flow = " ".join(re.findall(r"^\s*[\"']?on[\"']?\s*:\s*([^\n#]+)", text, re.M))
+
+    def has(ev):
+        return bool(re.search(rf"\b{ev}\b", flow) or re.search(rf"^\s*(?:-\s*)?{ev}\b(?![\w-])", text, re.M))
+    return {"pr": has("pull_request"), "push": has("push"), "schedule": has("schedule")}
+
+
+def parse_cargo(line):
+    """One cargo command: verb, packages, targets, test filter and scope.
+    `cargo test -p x --bin y` runs the unit tests of `y` only, not those of
+    the library; `--no-run` compiles without running; `-- --ignored` runs only
+    ignored tests."""
+    toks = line.split()
+    try:
+        k = next(i for i, t in enumerate(toks) if t == "cargo" or t.endswith("/cargo"))
+    except StopIteration:
+        return None
+    rest = [t for t in toks[k + 1:] if not t.startswith("+")]
+    if not rest:
+        return None
+    verb = rest[0]
+    if verb == "nextest" and len(rest) > 1 and rest[1] == "run":
+        verb, rest = "test", rest[1:]
+    if verb not in ("test", "build", "check", "clippy", "run", "bench", "doc", "t", "b", "c", "r"):
+        return None
+    verb = {"t": "test", "b": "build", "c": "check", "r": "run"}.get(verb, verb)
+    out = {"verb": verb, "packages": [], "exclude": [], "targets": [], "filter": None, "workspace": False,
+           "lib": False, "all_targets": False, "no_run": False, "doc": False, "features": [], "all_features": False,
+           "ignored_only": False}
+    i, after = 1, []
+    while i < len(rest):
+        tok = rest[i]
+        val = rest[i + 1] if i + 1 < len(rest) else None
+        if tok == "--":
+            after = rest[i + 1:]
+            break
+        if "=" in tok and tok.startswith("--"):
+            tok, val = tok.split("=", 1)
+            i -= 1
+        if tok in ("-p", "--package"):
+            out["packages"].append(val)
+            i += 2
+            continue
+        if tok == "--exclude":
+            out["exclude"].append(val)
+            i += 2
+            continue
+        if tok in ("--bin", "--test", "--example", "--bench"):
+            out["targets"].append(f"{tok[2:]}:{val}")
+            i += 2
+            continue
+        if tok in ("--features", "-F"):
+            out["features"] += [f for f in re.split(r"[ ,]+", (val or "").strip("\"'")) if f]
+            i += 2
+            continue
+        if tok in VALUE_FLAGS:
+            i += 2
+            continue
+        if tok in ("--bins", "--tests", "--examples", "--benches"):
+            out["targets"].append(f"{tok[2:-1]}:*")
+        elif tok == "--lib":
+            out["lib"] = True
+        elif tok in ("--workspace", "--all"):
+            out["workspace"] = True
+        elif tok == "--all-targets":
+            out["all_targets"] = True
+        elif tok == "--no-run":
+            out["no_run"] = True
+        elif tok == "--doc":
+            out["doc"] = True
+        elif tok == "--all-features":
+            out["all_features"] = True
+        elif (verb == "test" and out["filter"] is None and not tok.startswith(("-", "$", '"', "'", "|", ">", "&"))
+              and re.match(r"^[a-z_][\w:]*$", tok)):
+            out["filter"] = tok
+        elif tok in ("|", "&&", ";", "||", ">", "2>&1"):
+            break
+        i += 1
+    out["ignored_only"] = "--ignored" in after
+    # Without explicit target selection, `cargo test` runs the library, bins and tests.
+    out["lib"] = out["lib"] or out["all_targets"] or not out["targets"]
+    return out
+
+
 FLAG_RE = re.compile(r"\"(--[a-z][a-z0-9-]{2,})\"")
 
 
 def extract(root, metadata=None):
     root = os.path.abspath(root)
+    _STRIPPED.clear()
     meta = metadata or cargo_metadata(root)
     if not meta:
         return None
@@ -217,31 +317,35 @@ def extract(root, metadata=None):
     rel = lambda p: os.path.relpath(p, root)  # noqa: E731
     crates, targets = {}, []
     lib_dirs = {}
+    texts = {}        # (crate, mod) -> [(rel, stripped, prod, test, Lines)]
+    lib_texts = {}    # crate -> (rel, stripped, prod, test, Lines)
+    root_tests = {}   # crate -> [(rel, test text, Lines)] for `#[cfg(test)] mod x;` of lib.rs
+    renames = {}
     for pkg in meta["packages"]:
         cdir = os.path.dirname(pkg["manifest_path"])
         if not os.path.abspath(cdir).startswith(root):
             continue
         name = pkg["name"]
-        ident = name.replace("-", "_")
+        lib = [t for t in pkg["targets"] if "lib" in t["kind"] or "rlib" in t["kind"]]
+        ident = (lib[0]["name"] if lib else name).replace("-", "_")
         normal = [d["name"] for d in pkg["dependencies"] if d.get("kind") is None]
         deps = sorted({d for d in normal if d in ws_names})
         dev = sorted({d["name"] for d in pkg["dependencies"] if d["name"] in ws_names and d.get("kind") == "dev"})
         ext = sorted({d for d in normal if d not in ws_names})
-        lib = [t for t in pkg["targets"] if "lib" in t["kind"] or "rlib" in t["kind"]]
+        renames[name] = {d["rename"].replace("-", "_"): d["name"] for d in pkg["dependencies"]
+                         if d.get("rename") and d["name"] in ws_names}
         mods = {}
-        lib_text = ""
         if lib:
             lib_path = lib[0]["src_path"]
             src_dir = os.path.dirname(lib_path)
             lib_dirs[name] = src_dir
-            lib_text = rd(lib_path)
-            for match in re.finditer(
-                r"^\s*(?:#\[[^\]]*\]\s*)*(pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", lib_text, re.M
-            ):
+            lib_raw = rd(lib_path)
+            lib_st = stripped(lib_path)
+            lib_prod, lib_test = rr.split_tests(lib_st)
+            lib_texts[name] = (rel(lib_path), lib_st, lib_prod, lib_test, rr.Lines(lib_st))
+            for match in MOD_ITEM.finditer(lib_raw):
                 mod = match.group(2)
-                before = lib_text[max(0, match.start() - 200): match.start()].rstrip().splitlines()[-1:] or [""]
-                if "cfg(test" in match.group(0) or "cfg(test" in before[0]:
-                    continue  # unit test module, not library code
+                attrs = match.group(0)
                 files = []
                 single = os.path.join(src_dir, mod + ".rs")
                 folder = os.path.join(src_dir, mod)
@@ -249,32 +353,44 @@ def extract(root, metadata=None):
                     files.append(single)
                 if os.path.isdir(folder):
                     files += rs_files(folder)
-                raw_text = "".join(rd(f) for f in files)
-                body = strip_comments("".join(strip_tests(rd(f)) for f in files))
-                uses = refs(body, r"crate")
-                if len(files) == 1:
-                    uses.update(refs(body, r"(?<!\w)super"))
+                cfgs = re.findall(r"#\[\s*cfg\s*\((.*?)\)\s*\]", attrs, re.S)
+                if any(rr.is_test_cfg(c) for c in cfgs):
+                    # unit test module of the crate root, not library code
+                    root_tests.setdefault(name, [])
+                    for f in files:
+                        st = stripped(f)
+                        root_tests[name].append((rel(f), st, rr.Lines(st)))
+                    continue
+                ftexts, tests, raw_text = [], [], ""
+                for f in files:
+                    raw_text += rd(f)
+                    st = stripped(f)
+                    prod, test = rr.split_tests(st)
+                    lines = rr.Lines(st)
+                    ftexts.append((rel(f), None, prod, test, lines))
+                    tests += [{"name": n, "path": rel(f), "line": lines(o), "ignored": ig} for n, o, ig in rr.unit_tests(st)]
+                texts[(name, mod)] = ftexts
                 main_file = files[0] if files else lib_path
+                main_prod = ftexts[0][2] if ftexts else ""
                 mods[mod] = {
                     "files": len(files),
                     "loc": loc(raw_text),
                     "pub": bool(match.group(1)),
-                    "uses": dict(uses),
                     "path": rel(main_file),
-                    "line": lib_text[: match.start()].count("\n") + 1,
-                    "reexported": bool(re.search(r"pub\s+use\s+(?:self::)?" + mod + r"::", lib_text)),
-                    "items": pub_items(strip_tests(rd(main_file)))[:40],
+                    "line": lib_raw[: match.start(2)].count("\n") + 1,
+                    "reexported": False,
+                    "items": [f"{k} {n}" for k, n in re.findall(
+                        r"^pub\s+(?:const\s+|async\s+|unsafe\s+)*(fn|struct|enum|trait|type)\s+(\w+)", main_prod, re.M)][:40],
                     "all_files": [rel(f) for f in files],
+                    "cfg": [c.strip() for c in cfgs],
+                    "unit_tests": tests,
+                    "_pub": rr.pub_names(main_prod),
+                    "_traits": set(re.findall(r"^pub(?:\s*\([^)]*\))?\s+(?:unsafe\s+)?trait\s+(\w+)", main_prod, re.M)),
                 }
-            names = set(mods)
-            for mod in mods.values():
-                mod["uses"] = {u: n for u, n in mod["uses"].items() if u in names}
-            for mod_name, mod in mods.items():
-                mod["uses"].pop(mod_name, None)
-        # A normal dependency used only by tests/ or examples/
-        # should be a dev-dependency: only src/ is read.
-        crate_text = "".join(strip_comments(rd(f)) for f in rs_files(os.path.join(cdir, "src")))
-        all_text = "".join(strip_comments(rd(f)) for f in rs_files(cdir))
+        crate_text = "".join(stripped(f) for f in rs_files(os.path.join(cdir, "src")))
+        all_text = "".join(stripped(f) for f in rs_files(cdir))
+        dep_idents = {d: d.replace("-", "_") for d in deps}
+        dep_idents.update({d: r for r, d in renames[name].items() if d in deps})
         crates[name] = {
             "ident": ident,
             "deps": deps,
@@ -284,15 +400,22 @@ def extract(root, metadata=None):
             "dir": rel(cdir),
             "lib": rel(lib[0]["src_path"]) if lib else None,
             "manifest": rel(pkg["manifest_path"]),
-            "deps_used": sorted(d for d in deps if re.search(r"(?<!\w)" + d.replace("-", "_") + r"\b", crate_text)),
-            "deps_any": sorted(d for d in deps if re.search(r"(?<!\w)" + d.replace("-", "_") + r"\b", all_text)),
+            "deps_used": sorted(d for d in deps if re.search(r"(?<!\w)" + dep_idents[d] + r"\b", crate_text)),
+            "deps_any": sorted(d for d in deps if re.search(r"(?<!\w)" + dep_idents[d] + r"\b", all_text)),
         }
         for tgt in pkg["targets"]:
             kind = tgt["kind"][0]
             if kind in ("lib", "rlib", "proc-macro", "custom-build"):
                 continue
             files = _target_files(tgt["src_path"])
-            text = "".join(rd(f) for f in files)
+            raw = "".join(rd(f) for f in files)
+            ftexts, tests = [], []
+            for f in files:
+                st = stripped(f)
+                prod, test = (st, rr._blank(st)) if kind in ("test", "bench") else rr.split_tests(st)
+                lines = rr.Lines(st)
+                ftexts.append((rel(f), st, prod, test, lines))
+                tests += [{"name": n, "path": rel(f), "line": lines(o), "ignored": ig} for n, o, ig in rr.unit_tests(st)]
             targets.append(
                 {
                     "crate": name,
@@ -300,38 +423,51 @@ def extract(root, metadata=None):
                     "name": tgt["name"],
                     "path": rel(tgt["src_path"]),
                     "files": [rel(f) for f in files],
-                    "loc": loc(text),
-                    "flags": sorted(set(FLAG_RE.findall(text))) if kind == "bin" else [],
-                    "_text": strip_comments(text),
+                    "loc": loc(raw),
+                    "flags": sorted(set(FLAG_RE.findall(raw))) if kind == "bin" else [],
+                    "unit_tests": tests,
+                    "_texts": ftexts,
                 }
             )
 
-    idents = {c["ident"]: n for n, c in crates.items()}
-    for tgt in targets:
-        uses = {}
-        present = set(re.findall(r"\b(\w+)\s*::", tgt["_text"]))
-        for ident, crate in idents.items():
-            if ident not in present:
-                continue
-            hit = set(refs(tgt["_text"], r"(?<!\w)" + ident)) & set(crates[crate]["mods"])
-            if hit:
-                uses[crate] = sorted(hit)
-        tgt["uses"] = uses
-
-    # Cross-crate uses from library modules.
+    res = Resolution(crates, lib_texts, texts, renames)
     for name, crate in crates.items():
-        if name not in lib_dirs:
-            continue
         for mod_name, mod in crate["mods"].items():
-            text = strip_comments("".join(strip_tests(rd(os.path.join(root, f))) for f in mod["all_files"]))
-            present = set(re.findall(r"\b(\w+)\s*::", text))
-            for ident, other in idents.items():
-                if other == name or ident not in present:
-                    continue
-                hit = refs(text, r"(?<!\w)" + ident)
-                hit = {u: n for u, n in hit.items() if u in crates[other]["mods"]}
-                if hit:
-                    mod.setdefault("xuses", {})[other] = hit
+            uses, xuses, at, tuse, unresolved = res.scan_module(name, mod_name, texts[(name, mod_name)])
+            mod["uses"], mod["use_at"], mod["test_uses"], mod["unresolved"] = uses, at, tuse, unresolved
+            if xuses:
+                mod["xuses"] = xuses
+            mod["reexported"] = mod_name in res.reexported.get(name, set())
+            mod["macros"] = sorted(res.macro_names.get((name, mod_name), []))
+        crate["root_items"] = {k: v for k, v in sorted(res.root_items.get(name, {}).items())}
+        crate["root_tests"] = []
+        crate["root_test_uses"] = {}
+        for relp, st, lines in root_tests.get(name, []):
+            crate["root_tests"] += [{"name": n, "path": relp, "line": lines(o), "ignored": ig} for n, o, ig in rr.unit_tests(st)]
+            for nid, where in res.scan_refs(name, None, [(relp, st, st, st, lines)], test=True)[0].items():
+                crate["root_test_uses"].setdefault(nid, where[1:3])
+        if name in lib_texts:
+            relp, st, prod, test, lines = lib_texts[name]
+            crate["root_tests"] += [{"name": n, "path": relp, "line": lines(o), "ignored": ig} for n, o, ig in rr.unit_tests(test)]
+            for nid, where in res.scan_refs(name, None, [(relp, st, test, test, lines)], test=True)[0].items():
+                crate["root_test_uses"].setdefault(nid, where[1:3])
+    for mod in (m for c in crates.values() for m in c["mods"].values()):
+        mod.pop("_pub", None)
+        mod.pop("_traits", None)
+
+    for tgt in targets:
+        found, unresolved = res.scan_refs(tgt["crate"], None, tgt["_texts"], target=True)
+        tested, _ = res.scan_refs(tgt["crate"], None, tgt["_texts"], test=True, target=True)
+        uses = collections.defaultdict(set)
+        for nid in found:
+            c, m = nid.split("::", 1)
+            uses[c].add(m)
+        tgt["uses"] = {c: sorted(ms) for c, ms in sorted(uses.items())}
+        tgt["use_at"] = {nid: v[1:] for nid, v in sorted(found.items())}
+        tgt["test_uses"] = {nid: v[1:3] for nid, v in sorted(tested.items()) if nid not in found}
+        tgt["unresolved"] = unresolved
+        tgt.pop("_texts")
+    texts.clear()
 
     # Test names per crate (to check `cargo test` filters).
     test_names = {}
@@ -381,52 +517,30 @@ def extract(root, metadata=None):
         packages = {p for _, cmd in commands for p in re.findall(r"(?:-p|--package)[ =]+([\w-]+)", cmd)}
         for pkg in packages - set(crates):
             broken.add(f"package:{pkg}")
-        filters = []
+        filters, builds = [], []
         for line_no, line in commands:
-            if not re.search(r"cargo (?:\+\S+ )?(?:test|nextest run)\b", line):
+            run = parse_cargo(line)
+            if not run:
                 continue
-            toks = line.split()
-            pkg = filt = None
-            started = skip = False
-            for i, tok in enumerate(toks):
-                if tok in ("test", "run") and not started:
-                    started = True
-                    continue
-                if not started:
-                    continue
-                if tok == "--":
-                    break
-                if skip:
-                    skip = False
-                    continue
-                if tok in ("-p", "--package"):
-                    pkg = toks[i + 1] if i + 1 < len(toks) else None
-                    skip = True
-                    continue
-                if tok in ("--features", "--test", "--example", "--bin", "-j", "--target", "--profile", "-F", "--target-dir", "--manifest-path"):
-                    skip = True
-                    continue
-                if tok.startswith("-") or tok.startswith("$") or tok.startswith('"'):
-                    continue
-                if re.match(r"^[a-z_][\w:]*$", tok):
-                    filt = tok
-                    break
-            if pkg and filt:
-                filters.append({"package": pkg, "filter": filt, "line": line_no})
-            elif not filt and (pkg or re.search(r"--(?:workspace|all)\b", line)) and "--doc" not in line:
-                filters.append({"package": pkg or "*", "filter": None, "line": line_no})
+            run["line"] = line_no
+            builds.append(run)
+            if run["verb"] != "test" or run["doc"]:
+                continue
+            for pkg in run["packages"] or (["*"] if run["workspace"] else []):
+                filters.append({"package": pkg, "filter": run["filter"], "line": line_no, "lib": run["lib"],
+                                "targets": run["targets"], "no_run": run["no_run"], "ignored_only": run["ignored_only"],
+                                "exclude": run["exclude"]})
         research = sorted(set(re.findall(r"research/[A-Za-z0-9_/.-]+\.rs", text)))
         workflows[fname] = {
             "targets": sorted(hits),
             "packages": sorted(packages),
             "calls": sorted(set(re.findall(r"uses:\s*\./\.github/workflows/([\w.-]+)", text))),
             "dispatch": "workflow_dispatch" in text,
-            "pr": bool(re.search(r"^\s*pull_request", text, re.M)),
-            "push": bool(re.search(r"^\s*push\s*:", text, re.M)),
-            "schedule": bool(re.search(r"^\s*schedule\s*:", text, re.M)),
+            **triggers(text),
             "selfhosted": "self-hosted" in text,
             "broken": sorted(broken),
             "filters": filters,
+            "builds": builds,
             "research": research,
             "scripts": sorted(set(re.findall(r"\b(scripts/[\w./-]+\.(?:sh|py))", text))),
         }
@@ -456,8 +570,7 @@ def extract(root, metadata=None):
                 docs.append({"path": rel(path), "title": title.group(1).strip() if title else fname, "cited": cited})
     docs.sort(key=lambda d: d["path"])
 
-    for tgt in targets:
-        del tgt["_text"]
+    _STRIPPED.clear()
     return {
         "crates": crates,
         "targets": targets,

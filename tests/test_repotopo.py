@@ -40,7 +40,8 @@ RUST_WS = {
     "crates/app/Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n[dependencies]\nlibx = { path = "../libx" }\n',
     "crates/app/src/main.rs": "fn main() { libx::used::run(); }\n",
     "crates/libx/Cargo.toml": '[package]\nname = "libx"\nversion = "0.1.0"\n',
-    "crates/libx/src/lib.rs": "pub mod used;\nmod hidden;\nmod compat;\npub use compat::*;\n#[cfg(test)]\nmod tests;\n",
+    "crates/libx/src/lib.rs": "pub mod used;\nmod hidden;\nmod lost;\nmod compat;\npub use compat::*;\n#[cfg(test)]\nmod tests;\n",
+    "crates/libx/src/lost.rs": "pub fn gone() {}\n",
     "crates/libx/src/used.rs": "// crate::hidden::nothing est un commentaire\npub fn run() { let _s = \"crate::hidden::x\"; }\n",
     "crates/libx/src/hidden.rs": "pub fn dead() {}\n",
     "crates/libx/src/compat.rs": "pub use crate::used::run;\n",
@@ -79,7 +80,11 @@ class RustStatic(unittest.TestCase):
 
     def test_comments_and_strings_do_not_create_edges(self):
         self.assertNotIn(["libx::used", "libx::hidden", 1], [list(e) for e in self.data["edges"]])
-        self.assertEqual(self.nodes["libx::hidden"]["status"], "orphelin")
+        self.assertEqual(self.nodes["libx::lost"]["status"], "orphelin")
+        # Used only by the crate's `#[cfg(test)] mod tests`: tested, not orphan, no product consumer.
+        self.assertEqual(self.nodes["libx::hidden"]["status"], "test_seul")
+        self.assertEqual(self.nodes["libx::hidden"]["in_unit"], ["libx::(tests)"])
+        self.assertEqual(self.nodes["libx::hidden"]["consumer"], "none")
 
     def test_reexported_module_is_public_api_and_facade(self):
         self.assertTrue(self.nodes["libx::compat"]["facade"])

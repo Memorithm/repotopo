@@ -3,12 +3,15 @@ against a base, history samples, HTML/JSON/Markdown report, and a
 global prompt. Used by the command line, the web window and the MCP server."""
 
 import datetime
+import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import threading
 
-from . import analyze, extract, fetch, history, render, i18n
+from . import analyze, evidence, extract, fetch, history, render, i18n, store
 from . import issues as issues_mod
 from . import layers as layers_mod
 from . import overlays as overlays_mod
@@ -17,6 +20,10 @@ PKG = os.path.dirname(os.path.abspath(__file__))
 PROFILES = os.path.join(os.path.dirname(PKG), "profiles")
 DEFAULT_CONFIG = {"product_entries": [], "activity_days": 30, "giant_module_loc": 8000, "accepted": {}}
 _index_lock = threading.Lock()
+
+
+class Cancelled(Exception):
+    """The analysis was cancelled by its requester."""
 
 
 def profile_dir(repo):
@@ -43,9 +50,10 @@ def load_profile(repo):
     return pdir, config, external
 
 
-def pipeline(root, external, config, commits, pdir=None, full=True):
+def pipeline(root, external, config, commits, pdir=None, full=True, receipts=(), sha=None):
     raw = extract.extract(root)
     data = analyze.analyze(raw, external, config)
+    axes = evidence.compute(data, list(receipts), sha) if full else None
     idx = analyze.file_to_node(data)
     act = history.activity(commits, idx, analyze.node_of, days=config.get("activity_days", 30))
     lay = layers_mod.discover(raw, data, act)
@@ -53,15 +61,16 @@ def pipeline(root, external, config, commits, pdir=None, full=True):
         ov = overlays_mod.load(root, pdir, data)
     else:
         ov = {"maps": [], "snapshots": [], "issues": []}
-    found = issues_mod.build(data, act, lay, config, ov, root)
+    found = issues_mod.build(data, act, lay, config, ov, root, axes=axes)
     return {"raw": raw, "data": data, "act": act, "layers": lay, "overlays": ov, "issues": found,
-            "metrics": analyze.metrics(data, found)}
+            "metrics": analyze.metrics(data, found), "axes": axes}
 
 
-def at_revision(gitdir, rev, external, config, commits, pdir=None, full=True):
+def at_revision(gitdir, rev, external, config, commits, pdir=None, full=True, receipts=()):
     tmp = history.checkout(gitdir, rev)
     try:
-        return pipeline(tmp, external, config, commits, pdir=pdir, full=full)
+        return pipeline(tmp, external, config, commits, pdir=pdir, full=full, receipts=receipts,
+                        sha=history.resolve(gitdir, rev))
     finally:
         history.cleanup(tmp)
 
@@ -84,28 +93,32 @@ def health_score(m):
     return max(0, min(100, round(base - penalty)))
 
 
-def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=None):
+def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=None, identity=None, receipts_dirs=()):
     """Analyze the exact revision `sha` of a git repository (bare or not)."""
     say = progress or (lambda *_: None)
     history.sweep()
     sha = history.resolve(gitdir, sha)
     pdir, config, external = load_profile(repo)
+    repo_id = (identity or {}).get("id")
+    dirs = list(receipts_dirs) + ([os.path.join(pdir, "receipts")] if pdir else [])
+    receipts, rejected = evidence.load_receipts(dirs, repo, repo_id, sha)
     head = history.commit_info(gitdir, sha)
     head["pr"] = pr_number(head["subject"])
     head["ref"] = ref
     commits = history.log_files(gitdir, sha)
     say(f"analyzing {head['short']}")
-    cur = at_revision(gitdir, sha, external, config, commits, pdir=pdir)
+    cur = at_revision(gitdir, sha, external, config, commits, pdir=pdir, receipts=receipts)
 
     base_rev = base or (commits[1]["sha"] if len(commits) > 1 else None)
     diff = None
     if base_rev:
         try:
             say(f"comparing with {base_rev[:12]}")
-            b = at_revision(gitdir, base_rev, external, config, commits, pdir=pdir)
+            b = at_revision(gitdir, base_rev, external, config, commits, pdir=pdir, receipts=receipts)
             info = history.commit_info(gitdir, base_rev)
             diff = {"base": info, **history.issue_diff(b["issues"], cur["issues"]),
-                    **history.structure_diff(b["data"], cur["data"]), "base_metrics": b["metrics"]}
+                    **history.structure_diff(b["data"], cur["data"]), "base_metrics": b["metrics"],
+                    "evidence_changes": evidence.changes(b["axes"] or {}, cur["axes"] or {})}
         except Exception as err:  # noqa: BLE001 - an unreadable database does not block the report
             say(f"base unreadable: {err}")
 
@@ -137,7 +150,17 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
     prompts = {lang: issues_mod.global_prompt(head, cur["issues"], diff, cur["layers"], repo, config.get("prompt_rules"), lang)
                for lang in i18n.LANGS}
     prompt = prompts[i18n.DEFAULT]
-    return {
+    tool = store.tool_identity()
+    # The key holds the *requested* base: the automatic one (the parent commit) follows
+    # from the SHA, so a lookup made before the analysis computes the same key.
+    params = {"weeks": weeks, "base": base}
+    provenance = {"base_sha": diff["base"]["sha"] if diff else None, "repo": repo, "repo_id": repo_id, "repo_node_id": (identity or {}).get("node_id"),
+                  "private": (identity or {}).get("private"), "sha": sha, "ref": ref, "tool": tool,
+                  "profile": store.profile_digest(pdir), "graph_version": store.GRAPH_VERSION, "params": params,
+                  "receipts": [r["id"] for r in receipts], "receipts_rejected": rejected}
+    provenance["key"] = store.cache_key(repo_id, sha, tool, provenance["profile"], params)
+    return {"provenance": provenance, "responses": [r for r in config.get("responses", []) if isinstance(r, str)],
+            "axes": cur["axes"],
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "repo": repo, "head": head, "metrics": cur["metrics"], "score": health_score(cur["metrics"]),
         "issues": cur["issues"], "diff": diff, "history": series, "layers": cur["layers"],
@@ -145,46 +168,66 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
         "profile": bool(pdir), "languages": cur["raw"].get("languages", {}), "files": cur["raw"].get("file_count", 0),
         "external": {"repos": external.get("repos", {}), "generated_at": external.get("generated_at")},
         "activity": {"since": cur["act"]["since"], "days": cur["act"]["days"], "recent": cur["act"]["recent"]},
-        "graph": {k: cur["data"][k] for k in ("nodes", "edges", "targets", "crates", "sccs", "workflows", "research")},
+        "graph": {k: cur["data"][k] for k in ("nodes", "edges", "edge_info", "targets", "crates", "sccs", "workflows", "research")},
         "statuses": analyze.STATUS_LABEL, "evidence": issues_mod.EVIDENCE, "prompt": prompt, "prompts": prompts,
     }
 
 
-def report_dir(repo, sha):
+REPORT_ID = re.compile(r"[a-z0-9._-]+/[0-9a-f]{12}-[0-9a-f]{12}(?:-vs-[0-9a-f]{7})?")
+
+
+def _slug(repo, repo_id):
     owner, name = repo.lower().split("/", 1)
-    return os.path.join(fetch.home(), "reports", f"{owner}__{name}", sha[:12])
+    return f"gh{repo_id}" if repo_id is not None else f"nm-{owner}__{name}"
+
+
+def report_dir(repo, sha, key="0" * 12, repo_id=None):
+    return os.path.join(fetch.home(), "reports", _slug(repo, repo_id), f"{sha[:12]}-{key[:12]}")
+
+
+def report_id_of(out):
+    return os.path.relpath(out, os.path.join(fetch.home(), "reports")).replace(os.sep, "/")
 
 
 def write_outputs(report, out):
-    os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "report.json"), "w", encoding="utf-8") as handle:
-        json.dump(report, handle, ensure_ascii=False)
-    with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as handle:
-        handle.write(render.markdown(report))
-    with open(os.path.join(out, "prompt.md"), "w", encoding="utf-8") as handle:
-        handle.write(report["prompt"] + "\n")
-    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as handle:
-        handle.write(render.html(report, PKG))
+    """Write the four outputs into a private temporary folder, then swap it
+    in: a reader never sees a half-written report."""
+    parent = store.private_dir(os.path.dirname(os.path.abspath(out)))
+    tmp = tempfile.mkdtemp(prefix=".tmp-", dir=parent)
+    try:
+        os.chmod(tmp, 0o700)
+        files = {"report.json": json.dumps(report, ensure_ascii=False), "report.md": render.markdown(report),
+                 "prompt.md": report["prompt"] + "\n", "index.html": render.html(report, PKG)}
+        for fname, text in files.items():
+            store.write_atomic(os.path.join(tmp, fname), text)
+        old = None
+        if os.path.exists(out):
+            old = out + f".old-{os.getpid()}-{threading.get_ident()}"
+            os.replace(out, old)
+        os.replace(tmp, out)
+        if old:
+            shutil.rmtree(old, ignore_errors=True)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return out
 
 
 def record(report, out):
-    """Add the analysis to the index of past analyses."""
-    path = os.path.join(fetch.home(), "reports", "index.json")
-    entry = {"id": f"{report['repo'].lower().replace('/', '__')}/{report['head']['sha'][:12]}", "repo": report["repo"],
+    """Add the analysis to the index of past analyses (locked, atomic)."""
+    reports = os.path.join(fetch.home(), "reports")
+    path = os.path.join(reports, "index.json")
+    prov = report.get("provenance", {})
+    entry = {"id": report_id_of(out), "repo": report["repo"], "repo_id": prov.get("repo_id"),
              "sha": report["head"]["sha"], "short": report["head"]["short"], "date": report["head"]["date"],
              "subject": report["head"]["subject"], "ref": report["head"].get("ref"), "generated_at": report["generated_at"],
-             "score": report["score"], "metrics": {k: report["metrics"][k] for k in ("modules", "critique", "eleve", "moyen", "orphelins", "cycles")},
+             "score": report["score"], "key": prov.get("key"), "tool": (prov.get("tool") or {}).get("digest"),
+             "metrics": {k: report["metrics"][k] for k in ("modules", "critique", "eleve", "moyen", "orphelins", "cycles")},
              "languages": report["languages"], "dir": out}
-    with _index_lock:
-        items = list_reports()
-        items = [i for i in items if i["id"] != entry["id"]]
+    with _index_lock, store.file_lock(os.path.join(reports, ".index.lock")):
+        items = [i for i in list_reports() if i["id"] != entry["id"]]
         items.insert(0, entry)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(items[:500], handle, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        store.write_atomic(path, json.dumps(items[:500], ensure_ascii=False, indent=1))
     return entry
 
 
@@ -197,7 +240,7 @@ def list_reports():
 
 
 def load_report(report_id):
-    if not re.fullmatch(r"[a-z0-9._-]+__[a-z0-9._-]+/[0-9a-f]{7,40}", report_id or ""):
+    if not REPORT_ID.fullmatch(report_id or ""):
         raise KeyError(report_id)
     path = os.path.join(fetch.home(), "reports", report_id, "report.json")
     if not os.path.exists(path):
@@ -206,19 +249,47 @@ def load_report(report_id):
         return json.load(handle)
 
 
-def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True):
+def cached(repo, identity, sha, pdir, params):
+    """Directory of a reusable report, or None. Reuse needs a known repository
+    id: a repository renamed then recreated has another id, so it never gets
+    its predecessor's reports from the name alone."""
+    if not identity or identity.get("id") is None:
+        return None, None
+    key = store.cache_key(identity["id"], sha, store.tool_identity(), store.profile_digest(pdir), params)
+    out = report_dir(repo, sha, key, identity["id"])
+    path = os.path.join(out, "report.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            prov = json.load(handle).get("provenance", {})
+        if prov.get("key") == key and prov.get("repo_id") == identity["id"] and prov.get("sha") == sha:
+            return out, key
+    return None, key
+
+
+def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True, receipts_dirs=()):
     """Fetch `spec` (owner/repo[@ref] or URL) and analyze it. Reuses an
-    existing report for the same revision if `reuse`."""
+    existing report only when its provenance matches exactly."""
     say = progress or (lambda *_: None)
-    gitdir, owner, name, sha, ref = fetch.fetch(spec, history_days=max(60, weeks * 7 + 30), token=token, progress=say)
+    owner, name, _ref = fetch.parse_spec(spec)
+    identity = fetch.repo_identity(owner, name, token=token)
+    gitdir, owner, name, sha, ref = fetch.fetch(spec, history_days=max(60, weeks * 7 + 30), token=token, progress=say,
+                                                repo_id=(identity or {}).get("id"))
     repo = f"{owner}/{name}"
-    out = report_dir(repo, sha)
-    if reuse and not base and os.path.exists(os.path.join(out, "report.json")):
-        say("report already computed for this revision")
-        report = load_report(f"{owner.lower()}__{name.lower()}/{sha[:12]}")
-        return report, record(report, out)
-    report = analyze_gitdir(gitdir, repo, sha, base=base, weeks=weeks, progress=say, ref=ref)
-    write_outputs(report, out)
+    pdir = profile_dir(repo)
+    reports = store.private_dir(os.path.join(fetch.home(), "reports"))
+    lock_name = hashlib.sha256(f"{(identity or {}).get('id')}:{repo.lower()}:{sha}".encode()).hexdigest()[:16]
+    with store.file_lock(os.path.join(reports, ".locks", lock_name + ".lock")):
+        if reuse and not base and not receipts_dirs:
+            out, _key = cached(repo, identity, sha, pdir, {"weeks": weeks, "base": None})
+            if out:
+                say("report already computed for this revision")
+                report = load_report(report_id_of(out))
+                return report, record(report, out)
+        report = analyze_gitdir(gitdir, repo, sha, base=base, weeks=weeks, progress=say, ref=ref, identity=identity,
+                                receipts_dirs=receipts_dirs)
+        prov = report["provenance"]
+        out = report_dir(repo, sha, prov["key"], prov["repo_id"])
+        write_outputs(report, out)
     say("done")
     return report, record(report, out)
 
@@ -229,9 +300,13 @@ def compare(spec_a, spec_b, token=None, progress=None):
     ob, nb, _ = fetch.parse_spec(spec_b)
     if (oa.lower(), na.lower()) != (ob.lower(), nb.lower()):
         raise ValueError("both revisions must belong to the same repository")
-    gitdir, owner, name, sha_a, _ = fetch.fetch(spec_a, token=token, progress=progress)
-    _, _, _, sha_b, ref_b = fetch.fetch(spec_b, token=token, progress=progress)
-    report = analyze_gitdir(gitdir, f"{owner}/{name}", sha_b, base=sha_a, weeks=0, progress=progress, ref=ref_b)
-    out = report_dir(report["repo"], sha_b) + f"-vs-{sha_a[:7]}"
+    identity = fetch.repo_identity(oa, na, token=token)
+    rid = (identity or {}).get("id")
+    gitdir, owner, name, sha_a, _ = fetch.fetch(spec_a, token=token, progress=progress, repo_id=rid)
+    _, _, _, sha_b, ref_b = fetch.fetch(spec_b, token=token, progress=progress, repo_id=rid)
+    report = analyze_gitdir(gitdir, f"{owner}/{name}", sha_b, base=sha_a, weeks=0, progress=progress, ref=ref_b,
+                            identity=identity)
+    prov = report["provenance"]
+    out = report_dir(report["repo"], sha_b, prov["key"], rid) + f"-vs-{sha_a[:7]}"
     write_outputs(report, out)
     return report, out

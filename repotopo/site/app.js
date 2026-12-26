@@ -15,7 +15,14 @@ const SEV={'critique':[L('sev.critique'),'--sev-critique','■'],'élevé':[L('s
 const sevTag=s=>`<span class="sev" style="background:${css(SEV[s][1])}">${SEV[s][2]} ${SEV[s][0]}</span>`;
 const ST={produit:[L('st.produit'),'--st-produit'],workflow:[L('st.workflow'),'--st-workflow'],bin_hors_ci:[L('st.bin_hors_ci'),'--st-bin'],api:[L('st.api'),'--st-api'],test_ci:[L('st.test_ci'),'--st-testci'],test_seul:[L('st.test_seul'),'--st-test'],lib_seul:[L('st.lib_seul'),'--st-dead'],orphelin:[L('st.orphelin'),'--st-dead']};
 const LS={en_service:[L('ls.en_service'),'--st-produit'],lancable:[L('ls.lancable'),'--st-bin'],tests:[L('ls.tests'),'--st-test'],non_atteint:[L('ls.non_atteint'),'--st-dead'],doc:[L('ls.doc'),'--sev-faible']};
-window.TOPO_UI={$,esc,fr,md,css,gh,ghA,ST,SEV,sevTag,L};
+const EV={AXES:['declared','compiled','tested','observed','decision','efficacy'],STATES:['proven','partial','failed','absent','stale','unknown'],
+ COL:{proven:'#3fbf5f',partial:'#f2b233',failed:'#ff4d6d',absent:'#b0475f',stale:'#8f7aa8',unknown:'#5b4766'},
+ GLYPH:{proven:'✓',partial:'◐',failed:'✗',absent:'∅',stale:'⌛',unknown:'?'}};
+const AXD=T.axes||{nodes:{},edges:{}};
+const axisOf=(kind,id,a)=>((AXD[kind]||{})[id]||{})[a]||{s:'unknown',why:{k:`ev.${a}.none`}};
+const evChip=s=>`<span class="ev" style="--c:${EV.COL[s]||EV.COL.unknown}" title="${esc(L('ev.state.'+s))}">${EV.GLYPH[s]||'?'} ${esc(L('ev.state.'+s))}</span>`;
+const evDots=id=>`<span class="evdots">${EV.AXES.map(a=>{const x=axisOf('nodes',id,a);return `<i style="background:${EV.COL[x.s]}" title="${esc(L('ev.axis.'+a))} : ${esc(L('ev.state.'+x.s))}"></i>`;}).join('')}</span>`;
+window.TOPO_UI={$,esc,fr,md,css,gh,ghA,ST,SEV,sevTag,L,EV,axisOf,evChip,evDots};
 const live=T.issues.filter(i=>!i.accepted);
 const WIRING=['orphan_module','unwired_island','unreached_module','unwired_layer'];
 const M=T.metrics,D=T.diff||{},BM=D.base_metrics||{};
@@ -72,6 +79,7 @@ function lastMerge(){
  ${(D.modules_added||[]).length?`<p class="k">${L('ui.last.mod_added')}</p><p>${D.modules_added.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
  ${(D.modules_removed||[]).length?`<p class="k">${L('ui.last.mod_removed')}</p><p>${D.modules_removed.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
  ${(D.flags_added||[]).length?`<p class="k">${L('ui.last.flags')}</p><p>${D.flags_added.slice(0,10).map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
+ ${(D.edges_added||[]).length||(D.edges_removed||[]).length||(D.evidence_changes||[]).length?`<p><a href="#chemins" data-diff="1">${L('ui.last.links',{a:(D.edges_added||[]).length,r:(D.edges_removed||[]).length,e:(D.evidence_changes||[]).length})}</a></p>`:''}
  ${sc.length?`<p class="k">${L('ui.last.wiring')}</p><ul>${sc.slice(0,8).map(c=>`<li class="${c.better?'ok':'bad'}">${c.better?'↑':'↓'} <span style="color:var(--ink)"><code>${esc(c.id)}</code> : ${esc(ST[c.from][0])} → ${esc(ST[c.to][0])}</span></li>`).join('')}</ul>`:''}`;
 }
 function fronts(){
@@ -88,13 +96,14 @@ function fronts(){
 }
 const filt={sev:new Set(['critique','élevé','moyen','faible','info']),cat:'',crate:'',q:'',onlyNew:false,acc:false,limit:60};
 function issueCrate(i){return i.node?(i.node.includes('::')?i.node.split('::')[0]:i.node.split(':')[1]):(i.path&&i.path.startsWith('crates/')?i.path.split('/')[1]:'');}
+function impactWhy(i){return (i.impact_why||[]).map(([k,v])=>`${L('ui.impact.'+k)} ${v}`).join(' + ');}
 function issueHtml(i){
  const loc=i.path?ghA(i.path,i.line):'';
  const links=i.links&&i.links.length?`<details><summary>${L('ui.issue.links_n',{n:i.links.length})}</summary>${i.links.map(l=>`<div class="link">→ ${md(l.label)} ${ghA(l.path)}<br><span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></div>`).join('')}</details>`:'';
  return `<article class="issue" style="--c:${css(SEV[i.severity][1])}"><h3>${sevTag(i.severity)}${i.new?`<span class="new">${L('ui.issue.new')}</span>`:''}<span>${md(i.title)}</span></h3>
- <div class="meta"><span>${esc(i.category)}</span>${i.since?`<span>${L('ui.issue.since',{date:esc(i.since)})}</span>`:''}${i.recent?`<span>${L('ui.issue.recent',{n:i.recent})}</span>`:''}${i.accepted?`<span class="ok">${L('ui.issue.accepted',{why:esc(i.accepted)})}</span>`:''}</div>
+ <div class="meta">${i.impact!=null?`<span class="tag" title="${esc(impactWhy(i))}">${L('ui.issue.impact',{n:i.impact})}</span>`:''}${i.node?evDots(i.node):''}<span>${esc(i.category)}</span>${i.since?`<span>${L('ui.issue.since',{date:esc(i.since)})}</span>`:''}${i.recent?`<span>${L('ui.issue.recent',{n:i.recent})}</span>`:''}${i.accepted?`<span class="ok">${L('ui.issue.accepted',{why:esc(i.accepted)})}</span>`:''}</div>
  <p style="margin:6px 0 0">${md(i.detail)}</p><p class="fix"><b>${L('ui.issue.fix')}</b> ${md(i.fix)}</p>
- <div class="meta">${loc}${i.node?`<button data-focus="${esc(i.node)}" style="min-height:30px;padding:2px 10px">${L('ui.issue.see_graph')}</button>`:''}<span class="k" title="${esc(L('ui.issue.key'))}">${esc(i.key)}</span></div>${links}</article>`;
+ <div class="meta">${loc}${i.node?`<button data-focus="${esc(i.node)}" style="min-height:30px;padding:2px 10px">${L('ui.issue.see_graph')}</button><button data-paths="${esc(i.node)}" style="min-height:30px;padding:2px 10px">${L('ui.issue.see_paths')}</button>`:''}<span class="k" title="${esc(L('ui.issue.key'))}">${esc(i.key)}</span></div>${links}</article>`;
 }
 function renderIssues(){
  const q=filt.q.toLowerCase();
@@ -237,7 +246,9 @@ function prompt(){
 }
 
 /* ---------- routing ---------- */
-const VIEWS=['structure','sante','liaisons','couches','evolution','code','cartes','activations','prompt-v'];
+const VIEWS=['structure','sante','chemins','liaisons','couches','evolution','code','cartes','activations','prompt-v'];
+document.addEventListener('click',e=>{const b=e.target.closest('[data-paths]');if(b){window.__pathsTo=b.dataset.paths;location.hash='chemins';if(window.pathsTo&&done.paths)window.pathsTo(b.dataset.paths);}
+ const d=e.target.closest('[data-diff]');if(d){window.__pathsDiff=1;}});
 if(!(T.maps||[]).length)document.querySelector('nav a[data-v=cartes]').hidden=true;
 if(!(T.snapshots||[]).length)document.querySelector('nav a[data-v=activations]').hidden=true;
 const done={};
@@ -246,6 +257,8 @@ function route(){const v=(location.hash||'#structure').slice(1);const cur=VIEWS.
  if(cur==='code'&&!done.code&&window.initCode){done.code=1;window.initCode(window.__focus);}
  else if(cur==='code'&&window.__focus&&window.codeFocus)window.codeFocus(window.__focus);
  if(cur==='activations'&&!done.act&&window.initR3){done.act=1;window.initR3();}
+ if(cur==='chemins'&&!done.paths&&window.initPaths){done.paths=1;window.initPaths(window.__pathsTo);window.__pathsTo=null;}
+ if(cur==='chemins'&&window.__pathsDiff){window.__pathsDiff=0;setTimeout(()=>document.getElementById('pDiff').click(),0);}
  if(cur==='structure'&&!done.s3&&window.initStructure){done.s3=1;window.initStructure();}
  window.__focus=null;}
 window.addEventListener('hashchange',route);

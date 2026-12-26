@@ -16,7 +16,7 @@ let lang=stored();if(!CATS[lang])lang='en';
 document.documentElement.lang=lang;
 function one(n){n=Number(n);return lang==='fr'?n<=1:n===1;}
 function render(msg){
- if(Array.isArray(msg))return msg.map(render).join('; ');
+ if(Array.isArray(msg))return msg.map(render).reduce((a,p)=>a?a+(/[.。!?！？]\s*$/.test(a)?' ':'; ')+p:p,'');
  if(msg==null)return'';
  if(typeof msg!=='object'||!('k' in msg))return String(msg);
  const tpl=(CATS[lang]||{})[msg.k]??(CATS.en||{})[msg.k]??msg.k;const p=msg.p||{};

@@ -21,12 +21,9 @@ def _empty():
 
 
 def _workflow_meta(text):
-    return {
+    return {**rust.triggers(text),
         "calls": sorted(set(re.findall(r"uses:\s*\./\.github/workflows/([\w.-]+)", text))),
         "dispatch": "workflow_dispatch" in text,
-        "pr": bool(re.search(r"^\s*pull_request", text, re.M)),
-        "push": bool(re.search(r"^\s*push\s*:", text, re.M)),
-        "schedule": bool(re.search(r"^\s*schedule\s*:", text, re.M)),
         "selfhosted": "self-hosted" in text,
         # A workflow that fetches another repository may cite that repository's own paths.
         "foreign": bool(re.search(r"^\s*repository:\s*\S|\bgit clone\b|\bgh repo clone\b|https://github\.com/[\w.-]+/[\w.-]+\.git", text, re.M)),

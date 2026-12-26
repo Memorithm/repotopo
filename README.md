@@ -31,7 +31,10 @@ command line or on disk.
 ```bash
 python3 -m repotopo analyze owner/repo [--weeks 8] [--base REV] [--force]
 python3 -m repotopo compare owner/repo@main owner/repo@my-branch
-python3 -m repotopo local PATH --repo owner/repo [--rev SHA] [--out DIR]
+python3 -m repotopo local PATH --repo owner/repo [--rev SHA] [--out DIR] \
+    [--receipts DIR] [--repo-id ID | --offline]
+python3 -m repotopo receipt cargo-log LOG --repo owner/repo --sha FULL_SHA \
+    [--repo-id ID] [--source URL] [--entry ID] [--out FILE]
 python3 -m repotopo mcp
 ```
 
@@ -47,9 +50,25 @@ Each analysis produces `index.html` (standalone page, works offline),
 ```
 
 Tools: `analyze_repo`, `list_issues`, `suggest_links`, `get_prompt`,
-`get_layers`, `get_module`, `compare_revisions`, `list_reports`. The
-`list_issues`, `suggest_links`, `get_module` and `get_prompt` tools take an
-optional `lang` (`en`, `fr`, `ja`, `ko`).
+`get_layers`, `get_module`, `compare_revisions`, `list_reports`, and the typed
+tools (with an `outputSchema`) meant for agents:
+
+- `get_paths`: shortest paths from entries to an answer, every hop with its
+  code line and its six evidence axes, the first break marked;
+- `list_anomalies`: issues ranked by impact, each with its justification
+  (`impact_why`), code location and evidence axes;
+- `diff_revisions`: links added and removed, evidence that changed;
+- `get_subsystem_prompt`: a fix prompt limited to one package, path prefix or
+  layer;
+- `get_evidence`: the six axes of a module or link, with the receipts behind
+  them.
+
+Read tools take an optional `lang` (`en`, `fr`, `ja`, `ko`) and an optional
+`report` id. Without `report`, the latest report is looked up by the
+repository's **immutable GitHub id** (read from the API), never by its name
+alone; offline, `report` is required. The server only reads reports already
+on this machine and the repositories the caller's own token can reach; it
+stores no token.
 
 ## What the analysis reads
 
@@ -64,20 +83,65 @@ Also: GitHub workflows (executables launched, empty test filters, missing
 scripts), git history (activity, co-changes, weekly samples), documents citing
 files that are gone, named layers (prefix + number) detected automatically.
 
+### Rust resolution
+
+Names are resolved statically, without cargo: `use` trees, `pub use`
+re-exports (including globs and modules re-exported from another crate),
+`use x as y` and `extern crate` aliases, Cargo `package =` renames and
+`[lib] name`, `macro_rules!` definitions and calls, `impl Trait for` items.
+Code under `#[cfg(test)]` (or `cfg(all(test, …))`), at any place in a file,
+never produces a product link; its unit tests (`#[test]`, `tokio::test`,
+`rstest`, `test_case`, `proptest!`…) are counted per module, with `#[ignore]`
+apart. Workflow `cargo` commands are parsed (`-p`, `--workspace`,
+`--exclude`, `--lib`, `--bin`, `--no-run`, `-- --ignored`, features): a
+`cargo test --bin x` run does not run the library tests. A path that cannot
+be resolved is reported as **unresolved** on its module, never turned into a
+link. Every link keeps the file and line that created it and how it was
+resolved (`path`, `reexport`, `macro`, `glob`, `impl`).
+
 ### Module statuses
 
 product · launched in CI or by a launcher · executable never launched · public
 API (library) · tests in CI · tests only · dead chain · orphan. A re-export
-facade is never treated as dead code. In `report.json`, statuses and
+facade is never treated as dead code. *Consumer* (product, workflow, API…)
+and *tested* (CI, local, none) are two separate fields: a module with no
+consumer but with unit tests run in CI is an *unwired island*, not an orphan.
+In `report.json`, statuses and
 severities keep stable identifiers (`produit`, `orphelin`, `critique`,
 `élevé`…); their labels are translated.
 
-### Evidence classes
+### Evidence axes
 
-The tool establishes **static reachability** and **declared invocation**. It
-measures neither contribution to a decision (except through a profile map or
-snapshot) nor effectiveness. Proposed links are hypotheses (shared
-dependencies, co-changes, similar names) to check.
+Each module and each link carries six independent axes: **declared**,
+**compiled** (a CI build covers it, features included), **tested**,
+**observed** (an invocation seen at run time), **decision** (contribution to
+an answer) and **efficacy** (measured gain, by ablation). Each is `proven`,
+`partial`, `failed`, `absent`, `stale` or `unknown`. Static reading alone can
+prove the first three at most: a green CI never makes a link *effective*.
+The last three come only from receipts.
+
+A receipt is a JSON file (`"schema": "repotopo.receipt/v1"`) tied to the
+repository (`repo`, optional `repo_id`) and to a full `sha`, with an `entry`,
+a `source` (run URL…), and any of: `tests` (`[{crate, name, status,
+target}]`), `counters` (`{module or "a>b": count}`), `decision`
+(`{id: {share, metric}}`), `ablation` (`[{target, metric, with, without,
+better, n, significant}]`). A receipt for another SHA makes its axes
+`stale`; one for another repository id is rejected. `receipt cargo-log`
+converts a `cargo test` log (GitHub Actions logs included) into a receipt.
+
+Proposed links are hypotheses (shared dependencies, co-changes, similar names)
+to check.
+
+### Paths, impact and revisions
+
+The **Paths** view draws the shortest paths from the entries (product
+executables first) to an answer (`responses` in the profile, or any module),
+filtered by layer and by evidence level, breaks dashed. Clicking a link shows
+its exact code line and the receipts behind each axis. With two revisions it
+shows links added (green) and removed (red) and the evidence that changed.
+Issues are ranked by **impact**: severity first, then product path, transitive
+dependents, entries reaching the module, tests, receipts and recent work;
+size only weighs lightly.
 
 ## Profiles
 
@@ -85,7 +149,8 @@ An optional profile refines the analysis of a repository. Profiles are not in
 this repository: `REPOTOPO_PROFILES` points to their root folder, organized as
 `<owner>/<repo>/` (lowercase):
 
-- `config.json`: `product_entries` (product targets), `application` (`true`: a
+- `config.json`: `product_entries` (product targets), `responses` (modules
+  that produce the answers, ends of the paths), `application` (`true`: a
   public module without internal use is an orphan instead of public API),
   `accepted` (issue key → reason), `prompt_rules`, `activity_days`,
   `giant_module_loc`;
@@ -119,6 +184,19 @@ and `{n|one|other}` plurals, see `repotopo/i18n.py`).
   temporary folder removed on failure.
 - Repository names and references are validated (no option disguised as a
   revision).
+
+## Provenance and cache
+
+Every report records the repository's immutable GitHub id, the full SHA of the
+code, repotopo's version, package digest and own commit, the profile digest
+and the graph version. The cache key covers all of them: a new repotopo, a
+changed profile or other parameters recompute even at the same repository
+SHA. Reports are stored under the repository id (`reports/gh<id>/…`); a
+repository renamed then recreated under the same name never gets its
+predecessor's reports, and without a known id nothing is reused. Writes are
+atomic (temporary folder then swap), locked, with private permissions
+(`0600` files, `0700` folders). The web server keeps a bounded queue (HTTP
+429 beyond), merges identical requests and can cancel a running analysis.
 
 ## Tests
 

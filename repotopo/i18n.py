@@ -49,10 +49,20 @@ def _one(lang, n):
     return n <= 1 if lang == "fr" else n == 1
 
 
+def join(parts):
+    """Sentences (ending with . 。 ！ ？) are joined by a space, fragments by "; "."""
+    out = ""
+    for p in parts:
+        if out:
+            out += " " if out.rstrip().endswith((".", "。", "!", "?", "！", "？")) else "; "
+        out += p
+    return out
+
+
 def render(msg, lang=DEFAULT):
     """Render a message, a list of messages or a plain value."""
     if isinstance(msg, list):
-        return "; ".join(render(m, lang) for m in msg)
+        return join([render(m, lang) for m in msg])
     if not isinstance(msg, dict) or "k" not in msg:
         return "" if msg is None else str(msg)
     cat = catalog(lang)

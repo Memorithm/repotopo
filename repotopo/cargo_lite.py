@@ -22,7 +22,7 @@ def _deps(manifest):
     for table, kind in tables:
         for key, val in table.items():
             name = val.get("package", key) if isinstance(val, dict) else key
-            out.append({"name": name, "kind": kind})
+            out.append({"name": name, "kind": kind, "rename": key if isinstance(val, dict) and "package" in val else None})
     return out
 
 

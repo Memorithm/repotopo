@@ -30,7 +30,10 @@ de commande ou le disque.
 ```bash
 python3 -m repotopo analyze owner/repo [--weeks 8] [--base REV] [--force]
 python3 -m repotopo compare owner/repo@main owner/repo@ma-branche
-python3 -m repotopo local CHEMIN --repo owner/repo [--rev SHA] [--out DOSSIER]
+python3 -m repotopo local CHEMIN --repo owner/repo [--rev SHA] [--out DOSSIER] \
+    [--receipts DOSSIER] [--repo-id ID | --offline]
+python3 -m repotopo receipt cargo-log JOURNAL --repo owner/repo --sha SHA_COMPLET \
+    [--repo-id ID] [--source URL] [--entry ID] [--out FICHIER]
 python3 -m repotopo mcp
 ```
 
@@ -46,7 +49,23 @@ Chaque analyse produit `index.html` (page autonome, hors ligne), `report.json`,
 ```
 
 Outils : `analyze_repo`, `list_issues`, `suggest_links`, `get_prompt`,
-`get_layers`, `get_module`, `compare_revisions`, `list_reports`.
+`get_layers`, `get_module`, `compare_revisions`, `list_reports`, et les outils
+typés (avec `outputSchema`) destinés aux agents :
+
+- `get_paths` : plus courts chemins des entrées vers une réponse, chaque saut
+  avec sa ligne de code et ses six axes de preuve, la première rupture marquée ;
+- `list_anomalies` : problèmes classés par impact, chacun avec sa
+  justification (`impact_why`), son emplacement et ses axes de preuve ;
+- `diff_revisions` : liaisons ajoutées et supprimées, preuves modifiées ;
+- `get_subsystem_prompt` : prompt de correction limité à un paquet, un préfixe
+  de chemin ou une couche ;
+- `get_evidence` : les six axes d'un module ou d'une liaison, avec leurs reçus.
+
+Les outils de lecture acceptent `lang` (`en`, `fr`, `ja`, `ko`) et `report`.
+Sans `report`, le dernier rapport est cherché par l'**ID GitHub immuable** du
+dépôt (lu par l'API), jamais par son seul nom ; hors ligne, `report` est
+obligatoire. Le serveur ne lit que les rapports déjà présents sur la machine et
+les dépôts accessibles au jeton de l'appelant ; il ne conserve aucun jeton.
 
 ## Ce que l'analyse lit
 
@@ -62,18 +81,63 @@ absents), historique git (activité, co-modifications, échantillons
 hebdomadaires), documents qui citent des fichiers disparus, couches nommées
 (préfixe + numéro) repérées automatiquement.
 
+### Résolution Rust
+
+Les noms sont résolus statiquement, sans cargo : arbres `use`, réexports
+`pub use` (y compris globs et modules réexportés depuis une autre crate), alias
+`use x as y` et `extern crate`, renommages Cargo `package =` et `[lib] name`,
+définitions et appels `macro_rules!`, blocs `impl Trait for`. Le code sous
+`#[cfg(test)]` (ou `cfg(all(test, …))`), où qu'il soit dans le fichier, ne crée
+jamais de liaison produit ; ses tests unitaires (`#[test]`, `tokio::test`,
+`rstest`, `test_case`, `proptest!`…) sont comptés par module, `#[ignore]` à
+part. Les commandes `cargo` des workflows sont analysées (`-p`, `--workspace`,
+`--exclude`, `--lib`, `--bin`, `--no-run`, `-- --ignored`, features) :
+`cargo test --bin x` ne lance pas les tests de la bibliothèque. Un chemin non
+résolu est signalé comme **non résolu** sur son module, jamais transformé en
+liaison. Chaque liaison garde le fichier et la ligne qui la créent et sa
+méthode de résolution (`path`, `reexport`, `macro`, `glob`, `impl`).
+
 ### Statuts d'un module
 
 produit · lancé en CI ou par un lanceur · exécutable jamais lancé · API
 publique (bibliothèque) · tests en CI · tests seulement · chaîne morte ·
 orphelin. Une façade de réexport n'est jamais traitée comme du code mort.
+*Consommateur* (produit, workflow, API…) et *testé* (CI, local, aucun) sont deux
+champs distincts : un module sans consommateur mais dont les tests unitaires
+tournent en CI est un *îlot non raccordé*, pas un orphelin.
 
-### Classes de preuve
+### Axes de preuve
 
-L'outil établit l'**atteignabilité statique** et l'**invocation déclarée**. Il
-ne mesure ni la contribution à une décision (sauf via une carte ou un
-instantané de profil) ni l'efficacité. Les liaisons proposées sont des
-hypothèses (dépendances communes, co-modifications, noms proches) à vérifier.
+Chaque module et chaque liaison portent six axes indépendants : **déclaré**,
+**compilé** (une compilation CI le couvre, features comprises), **testé**,
+**observé** (invocation vue à l'exécution), **décision** (contribution à une
+réponse) et **efficacité** (gain mesuré par ablation). Chacun vaut `proven`,
+`partial`, `failed`, `absent`, `stale` ou `unknown`. La lecture statique ne
+prouve au mieux que les trois premiers : une CI verte ne rend jamais une
+liaison *efficace*. Les trois derniers ne viennent que de reçus.
+
+Un reçu est un fichier JSON (`"schema": "repotopo.receipt/v1"`) lié au dépôt
+(`repo`, `repo_id` facultatif) et à un `sha` complet, avec `entry`, `source`
+(URL du run…) et au choix : `tests` (`[{crate, name, status, target}]`),
+`counters` (`{module ou "a>b": nombre}`), `decision` (`{id: {share, metric}}`),
+`ablation` (`[{target, metric, with, without, better, n, significant}]`). Un
+reçu d'un autre SHA rend ses axes `stale` ; un reçu d'un autre ID de dépôt est
+rejeté. `receipt cargo-log` convertit un journal `cargo test` (journaux GitHub
+Actions compris) en reçu.
+
+Les liaisons proposées sont des hypothèses (dépendances communes,
+co-modifications, noms proches) à vérifier.
+
+### Chemins, impact et révisions
+
+La vue **Chemins** trace les plus courts chemins des entrées (exécutables
+produit d'abord) vers une réponse (`responses` du profil, ou tout module),
+filtrés par couche et par niveau de preuve, ruptures en pointillé. Un clic sur
+une liaison montre sa ligne de code exacte et les reçus derrière chaque axe.
+Avec deux révisions, elle montre les liaisons ajoutées (vert) et supprimées
+(rouge) et les preuves modifiées. Les problèmes sont classés par **impact** :
+gravité d'abord, puis chemin produit, dépendants transitifs, entrées qui
+atteignent le module, tests, reçus et travail récent ; la taille pèse peu.
 
 ## Profils
 
@@ -81,7 +145,8 @@ Un profil facultatif affine l'analyse d'un dépôt. Les profils ne sont pas dans
 ce dépôt : `REPOTOPO_PROFILES` désigne leur dossier racine, organisé en
 `<owner>/<repo>/` (minuscules) :
 
-- `config.json` : `product_entries` (cibles produit), `application` (`true` :
+- `config.json` : `product_entries` (cibles produit), `responses` (modules qui
+  produisent les réponses, bouts des chemins), `application` (`true` :
   un module public sans usage interne est orphelin, au lieu d'API publique),
   `accepted` (clé de problème → raison), `prompt_rules`, `activity_days`,
   `giant_module_loc` ;
@@ -113,6 +178,20 @@ le prompt global dans les quatre langues. Catalogues : `repotopo/locales/*.json`
   ignorés, chemins remontants refusés, entrées, octets et durée bornés, dossier
   temporaire supprimé en cas d'échec.
 - Noms de dépôts et références validés (pas d'option déguisée en révision).
+
+## Provenance et cache
+
+Chaque rapport enregistre l'ID GitHub immuable du dépôt, le SHA complet du
+code, la version, l'empreinte du paquet et le commit de repotopo, l'empreinte
+du profil et la version du graphe. La clé de cache les couvre tous : un
+nouveau repotopo, un profil modifié ou d'autres paramètres recalculent même à
+SHA du dépôt identique. Les rapports sont rangés sous l'ID du dépôt
+(`reports/gh<id>/…`) ; un dépôt renommé puis recréé sous le même nom ne récupère
+jamais les rapports de son prédécesseur, et sans ID connu rien n'est réutilisé.
+Écritures atomiques (dossier temporaire puis échange), verrouillées, permissions
+privées (fichiers `0600`, dossiers `0700`). Le serveur web garde une file
+bornée (HTTP 429 au-delà), fusionne les demandes identiques et peut annuler une
+analyse en cours.
 
 ## Tests
 

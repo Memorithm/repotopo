@@ -19,26 +19,43 @@ from . import i18n, engine, fetch
 
 PKG = os.path.dirname(os.path.abspath(__file__))
 MAX_JOBS = 2
+MAX_PENDING = 6  # queued + running: beyond this, new analyses are refused (HTTP 429)
 JOBS = {}
 _jobs_lock = threading.Lock()
 _slots = threading.BoundedSemaphore(MAX_JOBS)
 
 
+class QueueFull(Exception):
+    pass
+
+
 def _job(kind, args):
-    jid = secrets.token_hex(6)
-    job = {"id": jid, "kind": kind, "args": args, "state": "queued", "log": [], "started": time.time(),
-           "result": None, "error": None}
     with _jobs_lock:
+        for j in JOBS.values():
+            if j["kind"] == kind and j["args"] == args and j["state"] not in ("done", "failed", "cancelled"):
+                return j  # same request already queued or running
+        pending = sum(1 for j in JOBS.values() if j["state"] not in ("done", "failed", "cancelled"))
+        if pending >= MAX_PENDING:
+            raise QueueFull(f"{pending} analyses already pending")
+        jid = secrets.token_hex(6)
+        job = {"id": jid, "kind": kind, "args": args, "state": "queued", "log": [], "started": time.time(),
+               "result": None, "error": None, "cancel": threading.Event()}
         JOBS[jid] = job
         for old in sorted(JOBS.values(), key=lambda j: j["started"])[:-50]:
-            JOBS.pop(old["id"], None)
+            if old["state"] in ("done", "failed", "cancelled"):
+                JOBS.pop(old["id"], None)
 
     def say(msg):
+        if job["cancel"].is_set():
+            raise engine.Cancelled()
         job["log"].append(msg)
         job["state"] = msg
 
     def run():
         with _slots:
+            if job["cancel"].is_set():
+                job["state"] = "cancelled"
+                return
             job["state"] = "starting"
             try:
                 if kind == "analyze":
@@ -47,9 +64,10 @@ def _job(kind, args):
                     job["result"] = entry
                 else:
                     report, out = engine.compare(args["base"], args["head"], progress=say)
-                    rid = os.path.relpath(out, os.path.join(fetch.home(), "reports"))
-                    job["result"] = {"id": rid, "repo": report["repo"], "score": report["score"]}
+                    job["result"] = {"id": engine.report_id_of(out), "repo": report["repo"], "score": report["score"]}
                 job["state"] = "done"
+            except engine.Cancelled:
+                job["state"] = "cancelled"
             except (fetch.FetchError, ValueError, KeyError) as err:
                 job["error"] = str(err)
                 job["state"] = "failed"
@@ -60,6 +78,15 @@ def _job(kind, args):
     threading.Thread(target=run, daemon=True).start()
     return job
 
+
+def cancel(jid):
+    job = JOBS.get(jid)
+    if not job:
+        return False
+    job["cancel"].set()
+    if job["state"] == "queued":
+        job["state"] = "cancelled"
+    return True
 
 
 def shell_page():
@@ -108,7 +135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, {k: job[k] for k in ("id", "state", "log", "result", "error")}) if job else self._send(404, {"error": "unknown"})
         if path == "/api/jobs":
             return self._send(200, [{k: j[k] for k in ("id", "kind", "args", "state", "error")} for j in JOBS.values()])
-        m = re.fullmatch(r"/r/([a-z0-9._-]+__[a-z0-9._-]+/[0-9a-f]{12}(?:-vs-[0-9a-f]{7})?)/(index\.html|report\.json|prompt\.md|report\.md)", path)
+        m = re.fullmatch(r"/r/([a-z0-9._-]+/[0-9a-f]{12}-[0-9a-f]{12}(?:-vs-[0-9a-f]{7})?)/(index\.html|report\.json|prompt\.md|report\.md)", path)
         if m:
             fpath = os.path.join(fetch.home(), "reports", m.group(1), m.group(2))
             if os.path.isfile(fpath):
@@ -129,6 +156,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError):
             return self._send(400, {"error": "JSON invalide"})
         path = urllib.parse.urlparse(self.path).path
+        m = re.fullmatch(r"/api/jobs/([0-9a-f]{12})/cancel", path)
+        if m:
+            return self._send(200, {"cancelled": True}) if cancel(m.group(1)) else self._send(404, {"error": "unknown"})
         try:
             if path == "/api/analyze":
                 fetch.parse_spec(body.get("repo"))
@@ -140,6 +170,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 fetch.parse_spec(body.get("head"))
                 job = _job("compare", {"base": body["base"], "head": body["head"]})
                 return self._send(202, {"job": job["id"]})
+        except QueueFull as err:
+            return self._send(429, {"error": str(err)})
         except (fetch.FetchError, ValueError, TypeError) as err:
             return self._send(400, {"error": str(err)})
         return self._send(404, {"error": "introuvable"})

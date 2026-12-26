@@ -71,13 +71,26 @@ def analyze(raw, external, config):
 
     wf_mod = collections.defaultdict(set)
     whole_tests = collections.defaultdict(set)
+    whole_at = collections.defaultdict(list)
+    tgt_tests = collections.defaultdict(set)
     empty_filters = []
     for fname, wf in workflows.items():
         for f in wf["filters"]:
             pkg, filt = f["package"], f["filter"]
+            if f.get("no_run") or f.get("ignored_only"):
+                continue
+            for tg in f.get("targets", []):
+                kind, tname = tg.split(":", 1)
+                for t in targets:
+                    if t["kind"] == kind and (tname == "*" or t["name"] == tname) and (pkg == "*" or t["crate"] == pkg):
+                        tgt_tests[f"{kind}:{t['crate']}:{t['name']}"].add(fname)
+            if not f.get("lib", True):
+                continue
             if filt is None:
                 for cname in crates if pkg == "*" else [pkg]:
-                    whole_tests[cname].add(fname)
+                    if cname in crates and cname not in f.get("exclude", []):
+                        whole_tests[cname].add(fname)
+                        whole_at[cname].append([fname, f["line"]])
                 continue
             if pkg not in crates:
                 continue
@@ -99,27 +112,51 @@ def analyze(raw, external, config):
     # Reusable workflow calls: the called target inherits.
     nodes = {}
     edges = {}
+    edge_info = {}
     for cname, crate in crates.items():
         for mname, mod in crate["mods"].items():
             nid = f"{cname}::{mname}"
+            tests = mod.get("unit_tests", [])
             nodes[nid] = {
                 "id": nid, "crate": cname, "name": mname, "loc": mod["loc"], "files": mod["files"],
                 "path": mod["path"], "decl_line": mod["line"], "pub": mod["pub"], "reexp": mod["reexported"],
                 "items": mod["items"], "facade": mod.get("facade", False), "lang": crate.get("lang", "rust"), "in_lib": [], "in_x": [], "in_bin": [], "in_ex": [], "in_test": [],
+                "in_unit": [], "unit_tests": sum(1 for t in tests if not t["ignored"]),
+                "ignored_tests": sum(1 for t in tests if t["ignored"]),
+                "tests": [[t["name"], t["path"], t["line"], t["ignored"]] for t in tests[:60]],
+                "cfg": mod.get("cfg", []), "unresolved": mod.get("unresolved", [])[:20],
+                "unit_wf": sorted(whole_tests.get(cname, set()) | wf_mod.get((cname, mname), set())),
+                "unit_wf_at": whole_at.get(cname, [])[:4],
                 "wf": sorted(wf_mod.get((cname, mname), [])),
             }
     for cname, crate in crates.items():
         for mname, mod in crate["mods"].items():
             src = f"{cname}::{mname}"
+            at = mod.get("use_at", {})
             for used, n in mod["uses"].items():
                 dst = f"{cname}::{used}"
                 edges[(src, dst)] = n
                 nodes[dst]["in_lib"].append(src)
+                if dst in at:
+                    edge_info[f"{src}>{dst}"] = at[dst]
             for other, used_map in mod.get("xuses", {}).items():
                 for used, n in used_map.items():
                     dst = f"{other}::{used}"
+                    if dst not in nodes:
+                        continue
                     edges[(src, dst)] = n
                     nodes[dst]["in_x"].append(src)
+                    if dst in at:
+                        edge_info[f"{src}>{dst}"] = at[dst]
+            # A `#[cfg(test)]` reference counts as a test consumer only if tests exist there.
+            if any(not t["ignored"] for t in mod.get("unit_tests", [])):
+                for dst in mod.get("test_uses", {}):
+                    if dst in nodes:
+                        nodes[dst]["in_unit"].append(src)
+        # Crate-root test modules (`#[cfg(test)] mod tests;`) are test code as a whole.
+        for dst in crate.get("root_test_uses", {}):
+            if dst in nodes:
+                nodes[dst]["in_unit"].append(f"{cname}::(tests)")
 
     key = {"bin": "in_bin", "example": "in_ex", "test": "in_test", "bench": "in_test"}
     tnodes = []
@@ -130,13 +167,21 @@ def analyze(raw, external, config):
             "id": tid, "crate": t["crate"], "kind": t["kind"], "name": t["name"], "loc": t["loc"], "path": t["path"],
             "files": t["files"], "flags": t["flags"], "wf": sorted(wf_tgt.get(short, [])), "ext": ext_hits.get(short, []),
             "uses": [f"{c}::{m}" for c, ms in t["uses"].items() for m in ms],
+            "unit_tests": sum(1 for x in t.get("unit_tests", []) if not x["ignored"]),
+            "unit_wf": sorted(tgt_tests.get(tid, set())), "unresolved": t.get("unresolved", [])[:20],
         }
+        for m, at in t.get("use_at", {}).items():
+            edge_info[f"{tid}>{m}"] = at
+        for m in t.get("test_uses", {}) if tn["unit_tests"] else ():
+            if m in nodes:
+                nodes[m]["in_unit"].append(tid)
         if t["kind"] in ("test", "bench") and not tn["wf"] and t["kind"] == "test":
             tn["wf"] = sorted(whole_tests.get(t["crate"], []))
         tnodes.append(tn)
         for m in tn["uses"]:
             nodes[m][key[t["kind"]]].append(tid)
 
+    tmap0 = {t["id"]: t for t in tnodes}
     adj = collections.defaultdict(set)
     for (a, b) in edges:
         adj[a].add(b)
@@ -156,9 +201,25 @@ def analyze(raw, external, config):
     missing_products = [p for p in config.get("product_entries", []) if p not in tmap]
     prod = closure(m for p in product_ids for m in tmap[p]["uses"])
     wired = closure(m for t in tnodes if (t["wf"] or t["ext"]) and t["kind"] in ("bin", "example") for m in t["uses"])
+    # Unit tests count: a module whose own `#[test]` functions run in a
+    # workflow (`cargo test -p crate` or `--workspace`) is tested, even with
+    # no product consumer; so are the modules those tests reach.
+    unit_src = {nid for nid, n in nodes.items() if n["unit_tests"]}
+    unit_ci = {nid for nid in unit_src if nodes[nid]["unit_wf"]}
+    test_refs_ci, test_refs_any = set(), set()
+    for nid, n in nodes.items():
+        for src in n["in_unit"]:
+            test_refs_any.add(nid)
+            if src in nodes and nodes[src]["unit_wf"]:
+                test_refs_ci.add(nid)
+            elif src.endswith("::(tests)") and whole_tests.get(src.split("::")[0]):
+                test_refs_ci.add(nid)
+            elif src in tmap0 and tmap0[src]["unit_wf"]:
+                test_refs_ci.add(nid)
     ci_tested = closure(
         [f"{c}::{m}" for (c, m) in wf_mod if f"{c}::{m}" in nodes]
         + [m for t in tnodes if t["wf"] and t["kind"] in ("test", "bench") for m in t["uses"]]
+        + list(unit_ci) + list(test_refs_ci)
     )
     binany = closure(m for t in tnodes if t["kind"] in ("bin", "example") for m in t["uses"])
     # Library repository: a public module of a crate/package with
@@ -167,7 +228,8 @@ def analyze(raw, external, config):
     libs = {c for c, crate in crates.items() if crate.get("lib")}
     api = set() if config.get("application") else closure(
         nid for nid, n in nodes.items() if (n["pub"] or n["reexp"]) and n["crate"] in libs)
-    testany = closure(m for t in tnodes if t["kind"] in ("test", "bench") for m in t["uses"])
+    testany = closure([m for t in tnodes if t["kind"] in ("test", "bench") for m in t["uses"]]
+                      + list(unit_src) + list(test_refs_any))
     libref = {b for (_, b) in edges}
     fan_out = collections.Counter(a for (a, _) in edges)
     for nid, n in nodes.items():
@@ -188,6 +250,8 @@ def analyze(raw, external, config):
         else:
             s = "orphelin"
         n["status"] = s
+        n["consumer"] = s if s in ("produit", "workflow", "bin_hors_ci", "api") else ("lib" if nid in libref else "none")
+        n["tested"] = "ci" if nid in ci_tested else ("local" if nid in testany else "none")
         n["fan_in"] = len(set(n["in_lib"] + n["in_x"]))
         n["fan_out"] = fan_out[nid]
 
@@ -224,6 +288,8 @@ def analyze(raw, external, config):
             "mods": sorted(f"{c}::{m}" for (c, m), fs in wf_mod.items() if fname in fs), "research": wf["research"],
             "calls": wf["calls"], "selfhosted": wf["selfhosted"], "pr": wf["pr"], "push": wf["push"],
             "dispatch": wf["dispatch"], "schedule": wf["schedule"], "broken": wf["broken"],
+            "builds": [{k: b[k] for k in ("verb", "packages", "workspace", "exclude", "features", "all_features", "line")}
+                       for b in wf.get("builds", [])],
             "foreign": wf.get("foreign", False),
         })
     wf_research = {r for wf in workflows.values() for r in wf["research"]}
@@ -231,6 +297,7 @@ def analyze(raw, external, config):
     return {
         "nodes": sorted(nodes.values(), key=lambda n: n["id"]),
         "edges": sorted([a, b, n] for (a, b), n in edges.items()),
+        "edge_info": edge_info,
         "targets": tnodes,
         "crates": crate_rows,
         "sccs": sccs,
