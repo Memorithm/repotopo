@@ -32,7 +32,7 @@ TOOLS = [
     {"name": "get_layers", "description": "Layer families detected automatically in the repository names, and their state.",
      "inputSchema": {"type": "object", "properties": {"repo": REPO}, "required": ["repo"]}},
     {"name": "get_module", "description": "Module sheet: status, consumers, dependencies, issues.",
-     "inputSchema": {"type": "object", "properties": {"repo": REPO, "module": {"type": "string"}}, "required": ["repo", "module"]}},
+     "inputSchema": {"type": "object", "properties": {"repo": REPO, "module": {"type": "string"}, "lang": LANG}, "required": ["repo", "module"]}},
     {"name": "compare_revisions", "description": "Compares two revisions of the same repository (for example main and a branch or pull/N/head): issues introduced and resolved, structure changes.",
      "inputSchema": {"type": "object", "properties": {"base": REPO, "head": REPO}, "required": ["base", "head"]}},
     {"name": "list_reports", "description": "Analyses already computed on this machine.", "inputSchema": {"type": "object", "properties": {}}},
