@@ -15,22 +15,22 @@ concurrency:
 
 jobs:
   tests:
-    # Runner choisi par la variable de dépôt REPOTOPO_RUNS_ON (JSON), sinon ubuntu-latest.
+    # Runner selected by repository variable REPOTOPO_RUNS_ON (JSON), otherwise ubuntu-latest.
     runs-on: ${{ fromJSON(vars.REPOTOPO_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Vérifier la version de Python (3.11 ou plus)
+      - name: Check Python version (3.11 or newer)
         run: python3 -c "import sys; assert sys.version_info >= (3, 11), sys.version"
-      - name: Compiler
+      - name: Compile Python modules
         run: python3 -m compileall -q repotopo tests
       - name: Tests
         run: python3 -m unittest discover -s tests -v
       - name: Browser export contracts (Node standard library)
-        run: node --test tests/test_export.js tests/test_operation.js
-      - name: Aucun secret ni artefact privé hors des profils
+        run: node --test tests/test_export.js tests/test_operation.js tests/test_layers_paths.js
+      - name: No secrets or private artifacts outside profiles
         run: |
           ! git ls-files | grep -E '(^|/)\.env$|\.pem$|id_rsa|credentials' 
 

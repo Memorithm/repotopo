@@ -13,7 +13,7 @@ const label=id=>nodeById[id]?nodeById[id].name:(tById[id]?tById[id].name:id);
 const issuesBy={};T.issues.filter(i=>!i.accepted&&i.node).forEach(i=>(issuesBy[i.node]=issuesBy[i.node]||[]).push(i));
 const layers=(T.layers&&T.layers.layers)||[];
 const lrank={proven:0,partial:1,stale:2,failed:3,absent:3,unknown:3};const isBreak=s=>s!=='proven'&&s!=='partial';
-let cy=null,mode='paths',lastPaths=[];
+let cy=null,mode='paths',lastPaths=[],lastDraw=null,lastQuery=null;
 
 function shortest(src,dst,k){
  if(src===dst)return[[src]];
@@ -47,6 +47,7 @@ function style(){return[
  {selector:':selected',style:{'border-color':'#ff8fa3','border-width':4,'line-color':'#ff8fa3','target-arrow-color':'#ff8fa3'}}
 ];}
 function draw(nodes,edges,opts){
+ lastDraw={nodes:[...nodes],edges:edges.map(e=>({...e})),root:opts.root||null,destination:opts.dst||null};
  const axis=$('pAxis').value;const els=[];
  nodes.forEach(id=>{const isT=!!tById[id];const st=axisOf(isT?'nodes':'nodes',id,axis).s;
   els.push({data:{id,label:label(id),col:stateCol(st),kind:isT?'tgt':'mod',sz:isT?16:22,root:id===opts.root?1:0,dst:id===opts.dst?1:0,chg:(opts.chg||new Set()).has(id)?1:0}});});
@@ -93,9 +94,10 @@ function pathRow(p,i){
  return `<li><button class="plain" data-path="${i}"><code>${esc(label(p[0]))}</code> ${hops}</button></li>`;
 }
 function findPaths(){
- mode='paths';$('pDiff').setAttribute('aria-pressed',false);
+ mode='paths';lastPaths=[];lastDraw=null;$('pDiff').setAttribute('aria-pressed',false);
  const src=$('pFrom').value,dstQ=$('pTo').value.trim(),axis=$('pAxis').value;
  const dst=dstQ?resolveId(dstQ):'';
+ lastQuery={mode:'paths',source:src||null,destination_query:dstQ||null,destination:dst||null,axis,layer:$('pLayer').value||null,level:$('pLevel').value};
  const layer=layers.find(l=>l.id===$('pLayer').value);const keep=layer?new Set(layer.code):null;
  if(dstQ&&!dst){$('pinfo').innerHTML=`<p class="bad">${L('ui.paths.unknown',{q:esc(dstQ)})}</p>`;return;}
  if(!dst){
@@ -126,7 +128,7 @@ function resolveId(q){
  const any=hits.length?hits:ids.filter(i=>i.toLowerCase().includes(low));return any.sort((a,b)=>a.length-b.length)[0]||'';
 }
 function showDiff(){
- const D=T.diff;if(!D)return;mode='diff';$('pDiff').setAttribute('aria-pressed',true);
+ const D=T.diff;if(!D)return;mode='diff';lastPaths=[];lastDraw=null;lastQuery={mode:'diff',axis:$('pAxis').value};$('pDiff').setAttribute('aria-pressed',true);
  const add=(D.edges_added||[]).map(([a,b])=>({id:a+'>'+b,diff:'add'})),del=(D.edges_removed||[]).map(([a,b])=>({id:a+'>'+b,diff:'del'}));
  const chg=new Set((D.evidence_changes||[]).filter(c=>c.kind==='node').map(c=>c.id));
  const nodes=new Set();[...add,...del].forEach(e=>e.id.split('>').forEach(x=>nodes.add(x)));chg.forEach(x=>nodes.add(x));
@@ -157,5 +159,6 @@ $('pinfo').onclick=e=>{const p=e.target.closest('[data-path]');if(p&&cy){const p
  const to=e.target.closest('[data-paths-to]');if(to){$('pTo').value=to.dataset.pathsTo;$('pFrom').value='';findPaths();return;}
  const f=e.target.closest('[data-focus]');if(f){window.__focus=f.dataset.focus;location.hash='code';}};
 window.pathsTo=id=>{$('pTo').value=id;$('pFrom').value='';findPaths();};
+window.TOPO_PATH_EXPORT.bind(T,window.I18N,()=>({query:lastQuery,drawn_graph:lastDraw,paths:lastPaths.map(p=>[...p]),limits:{shortest_paths_per_selected_entry:5,reach_tree_targets:90,bfs_tree_nodes:5000},scope:'displayed query only; complete graph exported separately'}));
 if(focusTo){window.pathsTo(focusTo);}else findPaths();
 };

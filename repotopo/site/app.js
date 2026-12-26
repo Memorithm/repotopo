@@ -14,7 +14,7 @@ const ghA=(path,line)=>path?`<a href="${gh(path,line)}" target="_blank" rel="noo
 const SEV={'critique':[L('sev.critique'),'--sev-critique','■'],'élevé':[L('sev.eleve'),'--sev-eleve','▲'],'moyen':[L('sev.moyen'),'--sev-moyen','●'],'faible':[L('sev.faible'),'--sev-faible','○'],'info':[L('sev.info'),'--sev-info','i']};
 const sevTag=s=>`<span class="sev" style="background:${css(SEV[s][1])}">${SEV[s][2]} ${SEV[s][0]}</span>`;
 const ST={produit:[L('st.produit'),'--st-produit'],workflow:[L('st.workflow'),'--st-workflow'],bin_hors_ci:[L('st.bin_hors_ci'),'--st-bin'],api:[L('st.api'),'--st-api'],test_ci:[L('st.test_ci'),'--st-testci'],test_seul:[L('st.test_seul'),'--st-test'],lib_seul:[L('st.lib_seul'),'--st-dead'],orphelin:[L('st.orphelin'),'--st-dead']};
-const LS={en_service:[L('ls.en_service'),'--st-produit'],lancable:[L('ls.lancable'),'--st-bin'],tests:[L('ls.tests'),'--st-test'],non_atteint:[L('ls.non_atteint'),'--st-dead'],doc:[L('ls.doc'),'--sev-faible']};
+const LS={en_service:[L('ls.en_service'),'--st-produit'],lancable:[L('ls.lancable'),'--st-bin'],api:[L('ls.api'),'--st-api'],tests:[L('ls.tests'),'--st-test'],non_atteint:[L('ls.non_atteint'),'--st-dead'],doc:[L('ls.doc'),'--sev-faible']};
 const EV={AXES:['declared','compiled','tested','observed','decision','efficacy'],STATES:['proven','partial','failed','absent','stale','unknown'],
  COL:{proven:'#3fbf5f',partial:'#f2b233',failed:'#ff4d6d',absent:'#b0475f',stale:'#8f7aa8',unknown:'#5b4766'},
  GLYPH:{proven:'✓',partial:'◐',failed:'✗',absent:'∅',stale:'⌛',unknown:'?'}};
@@ -149,6 +149,7 @@ function liaisons(){
 /* ---------- layers ---------- */
 const LMAP=Object.fromEntries(T.layers.layers.map(l=>[l.id,l]));
 function couches(){
+ window.TOPO_LAYER_EXPORT.bind(T,window.I18N);
  const F=T.layers.families,LL=T.layers.layers;
  const cnt={};LL.forEach(l=>cnt[l.state]=(cnt[l.state]||0)+1);
  $('couchesSub').textContent=L('ui.layers.sub',{n:LL.length,fams:F.length,live:cnt.en_service||0,dead:(cnt.tests||0)+(cnt.non_atteint||0)});
@@ -160,8 +161,10 @@ function layerInfo(id){
  const l=LMAP[id];if(!l)return;
  const li=(a,f)=>a.length?`<ul>${a.slice(0,25).map(x=>`<li>${f?f(x):esc(x)}</li>`).join('')}${a.length>25?`<li>${L('ui.more_n',{n:a.length-25})}</li>`:''}</ul>`:`<p class="k">${L('ui.none')}</p>`;
  const iss=live.filter(i=>i.key==='couche:'+id||l.code.includes(i.node));
+ const obs=[...new Set([...(l.code||[]),...(l.flag_refs||[]).map(f=>f.target)])].filter(x=>T.axes?.nodes?.[x]?.observed?.s==='proven');
  const maps=T.maps.filter(m=>m.layer===id),snaps=T.snapshots.filter(s=>s.layer===id);
  $('layerInfo').innerHTML=`<h3>${L('ui.layer.title',{id:esc(id)})}</h3><p><span class="tag" style="background:${css(LS[l.state][1])}">${esc(LS[l.state][0])}</span>${l.last?` <span class="k">${L('ui.layer.last',{date:esc(l.last)})}</span>`:''}</p>
+ <p class="k">${esc(L('ui.layer_export.observed_note',{n:obs.length}))}</p>${!l.activation_basis?`<p class="k">${esc(L('ui.layer_export.legacy'))}</p>`:''}
  ${maps.length||snaps.length?`<p>${maps.map(m=>`<button data-map="${esc(m.id)}">${L('ui.layer.map',{title:esc(m.title)})}</button>`).join(' ')} ${snaps.length?`<button data-go="activations">${L('ui.layer.acts')}</button>`:''}</p>`:''}
  <p class="k">${L('ui.layer.flags')}</p>${li(l.flags,x=>`<code>${esc(x)}</code>`)}
  <p class="k">${L('ui.layer.code')}</p>${li(l.code,x=>`<button data-focus="${esc(x)}" style="min-height:26px;padding:0 8px;font-size:13px">${esc(x)}</button>`)}

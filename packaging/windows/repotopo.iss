@@ -24,12 +24,13 @@ OutputBaseFilename=RepoTopo-Setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+LanguageDetectionMethod=none
 ChangesEnvironment=yes
 UninstallDisplayName=RepoTopo {#AppVersion}
 
 [Languages]
-Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [CustomMessages]
 fr.AddToPath=Ajouter la commande « repotopo » au PATH (terminal, serveur MCP)

@@ -1,12 +1,19 @@
-# repotopo
+<p align="center">
+  <img src="repotopo/site/hero.svg" width="100%" alt="Illustration of repository modules, connections and a missing link">
+</p>
+
+<h1 align="center">RepoTopo</h1>
+<p align="center"><strong>See how your code connects. Find what is missing.</strong></p>
+<p align="center">Graph analysis · Evidence-aware diagnostics · Interactive 3D · MCP</p>
 
 **English** · [Français](README.fr.md)
+
+**Interface languages:** English (default) · Français · 日本語 (Japanese, Japan) · 한국어 (Korean, South Korea).
 
 Topology analyzer for GitHub repositories: it rebuilds the real graph of a
 repository's modules, finds what is connected to nothing, proposes links to
 make and writes a global fix prompt. Local web window with an animated 3D
-structure, MCP server, command line. Interface in English, French, Japanese
-and Korean.
+structure, MCP server, command line. The interface is multilingual; English is the default across the application, reports and documentation.
 
 Python 3.11+, standard library only. Nothing from the analyzed repository is
 executed (static reading, bare clone without hooks or submodules).
@@ -152,7 +159,7 @@ resolved (`path`, `reexport`, `macro`, `glob`, `impl`).
 
 ### Module statuses
 
-product · launched in CI or by a launcher · executable never launched · public
+product · launched in CI or by a launcher · executable with no detected launch · public
 API (library) · tests in CI · tests only · dead chain · orphan. A re-export
 facade is never treated as dead code. *Consumer* (product, workflow, API…)
 and *tested* (CI, local, none) are two separate fields: a module with no
@@ -179,6 +186,23 @@ target}]`), `counters` (`{module or "a>b": count}`), `decision`
 better, n, significant}]`). A receipt for another SHA makes its axes
 `stale`; one for another repository id is rejected. `receipt cargo-log`
 converts a `cargo test` log (GitHub Actions logs included) into a receipt.
+
+### Complete Layers and Paths & Evidence exports
+
+- In **Layers**, export the full inventory as JSON or Markdown: every family,
+  layer, file and name source, exact CLI flag target, associated anomaly
+  (including accepted ones), static member classification and available
+  execution evidence. A public API is distinct from an executable with no
+  detected launch. A flag declared by a launched executable does **not** prove
+  that the flag or layer has been exercised. The state labels are static
+  reachability judgments; only exact-revision receipts establish observation.
+  Refresh older reports to apply this corrected classification.
+- In **Paths & Evidence**, export JSON or Markdown containing every stored
+  directed connection, including executable-to-module edges, all six axes
+  (missing evidence explicitly unknown), source lines, receipts,
+  revision differences and the selected bounded view separately. The complete
+  graph permits further path searches; it is not an enumeration of every
+  possible walk or a runtime trace. Nothing is sent outside the browser.
 
 Proposed links are hypotheses (shared dependencies, co-changes, similar names)
 to check.
@@ -219,12 +243,27 @@ A profile may contain private material: keep it in a private repository.
 
 ## Languages
 
-The interface and the generated texts exist in English (default), French,
-Japanese and Korean: selector at the top of the report and of the web window,
-`lang` option of the MCP tools. `prompt.md` and `report.md` are in English; the
-report embeds the global prompt in all four languages. Catalogs:
-`repotopo/locales/*.json` (same keys in every language; `{name}` placeholders
-and `{n|one|other}` plurals, see `repotopo/i18n.py`).
+English is the primary language and the default for a fresh installation. The
+web window, report interface, generated issue text and MCP `lang` option support:
+
+| Available language | Locale |
+| --- | --- |
+| **English** | `en` (default) |
+| French / Français | `fr` |
+| Japanese / 日本語 | `ja` (Japan) |
+| Korean / 한국어 | `ko` (South Korea) |
+
+The Windows setup wizard offers English first and French as an alternative.
+A user's explicit language choice is preserved. `prompt.md` and `report.md`
+remain in English; the web report embeds the global prompt in all four languages.
+Machine-readable status and severity identifiers stay stable for existing clients.
+
+**Planned languages (not released):** Arabic / العربية (`ar`), Urdu / اردو
+(`ur`), Hindi / हिन्दी (`hi`). Arabic and Urdu will require right-to-left
+layout and bidirectional text testing; all three require complete reviewed
+catalogs, matching placeholders, correct script rendering, and report/MCP and
+desktop qualification before they become selectable. See [language roadmap](docs/LANGUAGES.md).
+
 
 ## Security
 

@@ -50,7 +50,7 @@ def discover(raw, data, act):
             for lid, fam, num in tokens(flag[2:]):
                 by[(lid, fam, num)]["flags"].append({"target": t["id"], "flag": flag})
         for f in t["files"]:
-            for key in tokens(os.path.basename(f)[:-3]):
+            for key in tokens(os.path.splitext(os.path.basename(f))[0]):
                 by[key]["code"].append(t["id"])
                 by[key]["files"].append(f)
         for key in tokens(t["name"]):
@@ -59,46 +59,62 @@ def discover(raw, data, act):
     for cname, crate in raw["crates"].items():
         for mname, mod in crate["mods"].items():
             nid = f"{cname}::{mname}"
-            names = {mname} | {os.path.basename(f)[:-3] for f in mod["all_files"]}
-            for nm in names:
+            sources = [(mname, mod["path"])] + [
+                (os.path.splitext(os.path.basename(f))[0], f) for f in mod["all_files"]]
+            for nm, source in sources:
                 for key in tokens(nm):
                     by[key]["code"].append(nid)
-                    by[key]["files"].append(mod["path"])
+                    by[key]["files"].append(source)
     for d in raw["docs"]:
-        for key in tokens(os.path.basename(d["path"])[:-3]):
+        for key in tokens(os.path.splitext(os.path.basename(d["path"]))[0]):
             by[key]["docs"].append(d["path"])
     for w in raw["workflows"]:
         for key in tokens(w.rsplit(".", 1)[0]):
             by[key]["workflows"].append(w)
 
-    rank = {"produit": 0, "workflow": 1, "jamais_lance": 3, "bin_hors_ci": 3, "api": 3, "test_ci": 4, "test_seul": 5, "lib_seul": 6, "orphelin": 7}
+    # A name match does not establish that its CLI mode was invoked. In
+    # particular, a launched parent executable may register an unused flag.
+    # A public library API may be used out of repository. Neither is evidence
+    # of dead code, nor is a static path evidence of runtime execution.
     layers = []
     for (lid, fam, num), r in by.items():
         code = sorted(set(r["code"]))
-        statuses = []
+        code_refs = []
         for c in code:
             if c in nstatus:
-                statuses.append(nstatus[c]["status"])
+                code_refs.append({"id": c, "kind": "module", "status": nstatus[c]["status"]})
             elif c in tstatus:
-                statuses.append(tstatus[c]["status"])
-        flag_live = [f for f in r["flags"] if tstatus[f["target"]]["status"] in ("produit", "workflow")]
-        best = min((rank.get(s, 9) for s in statuses), default=9)
-        if flag_live or best <= 1:
+                code_refs.append({"id": c, "kind": tstatus[c]["kind"], "status": tstatus[c]["status"]})
+        statuses = {c["status"] for c in code_refs}
+        flag_refs = [{"target": target, "flag": flag, "target_status": tstatus[target]["status"]}
+                     for target, flag in sorted({(f["target"], f["flag"]) for f in r["flags"]})]
+        if statuses & {"produit", "workflow"}:
             state = "en_service"
-        elif r["flags"] or best == 3:
+            basis = "static_entry_path"
+        elif statuses & {"jamais_lance", "bin_hors_ci"} or flag_refs:
             state = "lancable"
-        elif best in (4, 5):
+            basis = "declared_mode_or_unobserved_target"
+        elif "api" in statuses:
+            state = "api"
+            basis = "public_api_external_use_unknown"
+        elif statuses & {"test_ci", "test_seul"}:
             state = "tests"
+            basis = "test_path_only"
         elif code:
             state = "non_atteint"
+            basis = "no_static_consumer_found"
         else:
             state = "doc"
+            basis = "name_in_document_or_workflow_only"
         last = max([act["last"].get(c, "") for c in code] + [""])
         recent = sum(act["recent"].get(c, 0) for c in code)
         layers.append({
             "id": lid, "family": fam, "num": num, "state": state,
+            "activation_basis": basis,
             "flags": sorted({f"{f['target'].split(':')[-1]} {f['flag']}" for f in r["flags"]}),
-            "code": code, "docs": sorted(set(r["docs"])), "workflows": sorted(set(r["workflows"])),
+            "flag_refs": flag_refs,
+            "code": code, "code_refs": code_refs, "files": sorted(set(r["files"])),
+            "docs": sorted(set(r["docs"])), "workflows": sorted(set(r["workflows"])),
             "last": last, "recent": recent,
         })
     fam_members = collections.defaultdict(list)
@@ -123,4 +139,4 @@ def discover(raw, data, act):
     keep = {f["family"] for f in families}
     families.sort(key=lambda f: (-f["recent"], -f["size"]))
     layers = sorted((m for m in layers if m["family"] in keep), key=lambda m: (m["family"], m["num"], m["id"]))
-    return {"families": families, "layers": layers}
+    return {"classification_schema": "repotopo.layer-classification/v2", "families": families, "layers": layers}

@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500" role="img" aria-labelledby="topo-title topo-desc">
+<title id="topo-title">RepoTopo — topology illustration</title>
+<desc id="topo-desc">Abstract interconnected code modules, three luminous clusters and a dashed coral gap. An illustration, not a measured repository report.</desc>
+<defs>
+  <linearGradient id="topo-bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111326"/><stop offset=".52" stop-color="#20162c"/><stop offset="1" stop-color="#100f1c"/></linearGradient>
+  <radialGradient id="topo-aura"><stop stop-color="#ae7cf4" stop-opacity=".24"/><stop offset="1" stop-color="#ae7cf4" stop-opacity="0"/></radialGradient>
+  <radialGradient id="topo-aura-cyan"><stop stop-color="#5af0dd" stop-opacity=".20"/><stop offset="1" stop-color="#5af0dd" stop-opacity="0"/></radialGradient>
+  <linearGradient id="topo-flow" x1="0" x2="1"><stop stop-color="#6ce8ed" stop-opacity=".9"/><stop offset=".55" stop-color="#baa5ff"/><stop offset="1" stop-color="#f8a5ba"/></linearGradient>
+  <pattern id="topo-grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#ded5f2" stroke-opacity=".055"/><circle cx="0" cy="0" r="1" fill="#c6bbe8" opacity=".18"/></pattern>
+  <filter id="topo-glow" x="-.6" y="-.6" width="2.2" height="2.2"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <clipPath id="topo-clip"><rect x="1" y="1" width="1198" height="498" rx="26"/></clipPath>
+</defs>
+<g clip-path="url(#topo-clip)">
+<rect width="1200" height="500" fill="url(#topo-bg)"/>
+<rect width="1200" height="500" fill="url(#topo-grid)"/>
+<ellipse cx="273" cy="240" rx="420" ry="315" fill="url(#topo-aura-cyan)"/>
+<ellipse cx="650" cy="215" rx="510" ry="330" fill="url(#topo-aura)"/>
+<g fill="none" stroke="#afa1d0" stroke-opacity=".14" stroke-width="1">
+ <ellipse cx="280" cy="248" rx="220" ry="188" transform="rotate(-16 280 248)"/>
+ <ellipse cx="593" cy="236" rx="250" ry="173" transform="rotate(13 593 236)"/>
+ <ellipse cx="917" cy="262" rx="230" ry="181" transform="rotate(-6 917 262)"/>
+ <path d="M42 440H1158M42 60H1158M58 44V456M1142 44V456" stroke-dasharray="3 7"/>
+</g>
+<g fill="none" stroke="#ada2cc" stroke-opacity=".40" stroke-width="1.6" stroke-linecap="round"><path d="M139 152L244 84"/>
+<path d="M139 152L249 226"/>
+<path d="M139 152L127 327"/>
+<path d="M244 84L364 164"/>
+<path d="M244 84L428 82"/>
+<path d="M249 226L127 327"/>
+<path d="M249 226L304 352"/>
+<path d="M249 226L364 164"/>
+<path d="M127 327L304 352"/>
+<path d="M304 352L432 286"/>
+<path d="M364 164L432 286"/>
+<path d="M364 164L428 82"/>
+<path d="M428 82L677 91"/>
+<path d="M432 286L586 222"/>
+<path d="M364 164L586 222"/>
+<path d="M432 286L579 383"/>
+<path d="M586 222L579 383"/>
+<path d="M586 222L677 91"/>
+<path d="M586 222L743 216"/>
+<path d="M579 383L751 358"/>
+<path d="M677 91L743 216"/>
+<path d="M677 91L847 118"/>
+<path d="M743 216L847 118"/>
+<path d="M743 216L751 358"/>
+<path d="M847 118L949 205"/>
+<path d="M847 118L1059 111"/>
+<path d="M949 205L1059 111"/>
+<path d="M949 205L1080 304"/>
+<path d="M1080 304L930 379"/>
+<path d="M930 379L1003 431"/>
+<path d="M751 358L930 379"/>
+<path d="M751 358L836 431"/>
+<path d="M836 431L1003 431"/></g>
+<g fill="none" stroke="url(#topo-flow)" stroke-width="3" stroke-linecap="round" opacity=".82" filter="url(#topo-glow)">
+ <path d="M249 226L364 164L586 222L743 216L847 118L949 205"/>
+</g>
+<g fill="none" stroke="#ff8098" stroke-width="3" stroke-dasharray="7 12" stroke-linecap="round">
+ <path d="M743 216L949 205" opacity=".92"/>
+ <path d="M579 383L751 358" opacity=".64"/>
+</g>
+<g transform="translate(139 152)"><circle r="11" fill="#202138" stroke="#64e5d7" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#64e5d7"/></g>
+<g transform="translate(244 84)"><circle r="11" fill="#202138" stroke="#64e5d7" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#64e5d7"/></g>
+<g transform="translate(249 226)"><circle r="28" fill="#64e5d7" opacity=".085"/><circle r="17" fill="#1a192c" stroke="#64e5d7" stroke-width="2"/><circle r="6" fill="#64e5d7" filter="url(#topo-glow)"/></g>
+<g transform="translate(127 327)"><circle r="11" fill="#202138" stroke="#64e5d7" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#64e5d7"/></g>
+<g transform="translate(304 352)"><circle r="11" fill="#202138" stroke="#64e5d7" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#64e5d7"/></g>
+<g transform="translate(364 164)"><circle r="28" fill="#64e5d7" opacity=".085"/><circle r="17" fill="#1a192c" stroke="#64e5d7" stroke-width="2"/><circle r="6" fill="#64e5d7" filter="url(#topo-glow)"/></g>
+<g transform="translate(432 286)"><circle r="11" fill="#202138" stroke="#64e5d7" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#64e5d7"/></g>
+<g transform="translate(428 82)"><circle r="11" fill="#202138" stroke="#b6a1ff" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#b6a1ff"/></g>
+<g transform="translate(586 222)"><circle r="49" fill="#afa0ff" opacity=".08"/><circle r="36" stroke="#c7baff" stroke-opacity=".34" fill="none"/><circle r="24" fill="#292143" stroke="#c4b5ff" stroke-width="2.5"/><path d="M0 -12 12 0 0 12 -12 0Z" fill="#d3c8ff" filter="url(#topo-glow)"/><circle r="4" fill="#201a33"/></g>
+<g transform="translate(579 383)"><circle r="11" fill="#202138" stroke="#b6a1ff" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#b6a1ff"/></g>
+<g transform="translate(677 91)"><circle r="11" fill="#202138" stroke="#b6a1ff" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#b6a1ff"/></g>
+<g transform="translate(743 216)"><circle r="28" fill="#b6a1ff" opacity=".085"/><circle r="17" fill="#1a192c" stroke="#b6a1ff" stroke-width="2"/><circle r="6" fill="#b6a1ff" filter="url(#topo-glow)"/></g>
+<g transform="translate(751 358)"><circle r="11" fill="#202138" stroke="#b6a1ff" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#b6a1ff"/></g>
+<g transform="translate(847 118)"><circle r="11" fill="#202138" stroke="#ffa8bc" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#ffa8bc"/></g>
+<g transform="translate(949 205)"><circle r="28" fill="#ffa8bc" opacity=".085"/><circle r="17" fill="#1a192c" stroke="#ffa8bc" stroke-width="2"/><circle r="6" fill="#ffa8bc" filter="url(#topo-glow)"/></g>
+<g transform="translate(1059 111)"><circle r="11" fill="#202138" stroke="#ffa8bc" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#ffa8bc"/></g>
+<g transform="translate(1080 304)"><circle r="11" fill="#202138" stroke="#ffa8bc" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#ffa8bc"/></g>
+<g transform="translate(930 379)"><circle r="28" fill="#ffa8bc" opacity=".085"/><circle r="17" fill="#1a192c" stroke="#ffa8bc" stroke-width="2"/><circle r="6" fill="#ffa8bc" filter="url(#topo-glow)"/></g>
+<g transform="translate(1003 431)"><circle r="11" fill="#202138" stroke="#ffa8bc" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#ffa8bc"/></g>
+<g transform="translate(836 431)"><circle r="11" fill="#202138" stroke="#ffa8bc" stroke-opacity=".85" stroke-width="1.5"/><circle r="3.5" fill="#ffa8bc"/></g>
+<g transform="translate(846 211)"><circle r="15" fill="#331e33" stroke="#ff8fa3" stroke-width="1.4"/><path d="M-5-5 5 5M5-5-5 5" stroke="#ffb5c2" stroke-width="2.3" stroke-linecap="round"/></g>
+<g fill="#e1dce9" opacity=".45">
+ <circle cx="83" cy="84" r="2"/><circle cx="1123" cy="78" r="2"/><circle cx="78" cy="420" r="2"/><circle cx="1120" cy="422" r="2"/>
+</g>
+<g stroke="#c9bfdc" stroke-opacity=".48" fill="none" stroke-width="1.5"><path d="M43 72V43H72M1128 43H1157V72M43 428V457H72M1128 457H1157V428"/></g>
+</g>
+<rect x="1" y="1" width="1198" height="498" rx="26" fill="none" stroke="#a99bc7" stroke-opacity=".26" stroke-width="2"/>
+</svg>
