@@ -7,7 +7,7 @@ $PythonVersion = '3.13.17'
 $PythonSha256 = '9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38'
 $MinGitTag = 'v2.56.1.windows.2'
 $MinGitFile = 'MinGit-2.56.1.2-64-bit.zip'
-$MinGitSha256 = ''   # pinned after the first verified build (see the workflow log)
+$MinGitSha256 = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'  # official release asset, first CI download
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $build = Join-Path $root 'build'
