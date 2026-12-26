@@ -1,8 +1,8 @@
-"""Ligne de commande.
+"""Command line.
 
     python3 -m repotopo analyze owner/repo[@ref] [--weeks 8] [--base REV]
-    python3 -m repotopo local CHEMIN --repo owner/repo [--rev HEAD] [--out DOSSIER]
-    python3 -m repotopo compare owner/repo@main owner/repo@ma-branche
+    python3 -m repotopo local PATH --repo owner/repo [--rev HEAD] [--out DIR]
+    python3 -m repotopo compare owner/repo@main owner/repo@my-branch
     python3 -m repotopo serve [--port 8765]
     python3 -m repotopo mcp
 """
@@ -19,26 +19,26 @@ def _say(msg):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="repotopo", description="Analyse topologique de dépôts GitHub")
+    ap = argparse.ArgumentParser(prog="repotopo", description="Topology analysis of GitHub repositories")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("analyze", help="récupérer et analyser un dépôt GitHub")
+    a = sub.add_parser("analyze", help="fetch and analyze a GitHub repository")
     a.add_argument("repo")
     a.add_argument("--weeks", type=int, default=8)
     a.add_argument("--base")
-    a.add_argument("--force", action="store_true", help="recalculer même si le rapport existe")
-    loc = sub.add_parser("local", help="analyser un clone git local (révision exacte)")
+    a.add_argument("--force", action="store_true", help="recompute even if the report exists")
+    loc = sub.add_parser("local", help="analyze a local git clone (exact revision)")
     loc.add_argument("path")
-    loc.add_argument("--repo", required=True, help="owner/repo (choisit le profil)")
+    loc.add_argument("--repo", required=True, help="owner/repo (selects the profile)")
     loc.add_argument("--rev", default="HEAD")
     loc.add_argument("--base")
     loc.add_argument("--weeks", type=int, default=8)
     loc.add_argument("--out")
-    c = sub.add_parser("compare", help="comparer deux révisions d'un dépôt")
+    c = sub.add_parser("compare", help="compare two revisions of a repository")
     c.add_argument("base")
     c.add_argument("head")
-    s = sub.add_parser("serve", help="fenêtre web locale (127.0.0.1)")
+    s = sub.add_parser("serve", help="local web window (127.0.0.1)")
     s.add_argument("--port", type=int, default=8765)
-    sub.add_parser("mcp", help="serveur MCP sur stdio")
+    sub.add_parser("mcp", help="MCP server on stdio")
     args = ap.parse_args(argv)
 
     if args.cmd == "analyze":

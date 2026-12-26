@@ -1,8 +1,8 @@
-/* Graphe des modules (Cytoscape + fCoSE), à partir de window.TOPO.graph. */
+/* Module graph (Cytoscape + fCoSE), from window.TOPO.graph. */
 window.initCode=function(focusId){
-const T=window.TOPO,G=T.graph,U=window.TOPO_UI,{$,esc,css,ghA,ST,SEV,md}=U;
+const T=window.TOPO,G=T.graph,U=window.TOPO_UI,{$,esc,css,ghA,ST,SEV,md,L}=U;
 const COL=Object.fromEntries(Object.entries(ST).map(([k,v])=>[k,css(v[1])]));
-const fmt=n=>n>=10000?Math.round(n/1000)+'k':Number(n).toLocaleString('fr-FR');
+const fmt=n=>n>=10000?Math.round(n/1000)+'k':Number(n).toLocaleString(window.I18N.locale);
 const byId=Object.fromEntries(G.nodes.map(n=>[n.id,n]));
 const tById=Object.fromEntries(G.targets.map(t=>[t.id,t]));
 const issuesBy={};T.issues.filter(i=>!i.accepted&&i.node).forEach(i=>(issuesBy[i.node]=issuesBy[i.node]||[]).push(i));
@@ -63,22 +63,22 @@ function applyFilter(){
  cy.fit(cy.elements(':visible'),20);
 }
 function clear(){cy.elements().removeClass('dim hl');cy.remove('edge.sug');}
-function list(a,f){return a.length?`<ul>${a.slice(0,30).map(x=>`<li>${f?f(x):esc(x)}</li>`).join('')}${a.length>30?`<li>… et ${a.length-30} autres</li>`:''}</ul>`:'<p class="k">aucun</p>';}
+function list(a,f){return a.length?`<ul>${a.slice(0,30).map(x=>`<li>${f?f(x):esc(x)}</li>`).join('')}${a.length>30?`<li>${L('ui.more_n',{n:a.length-30})}</li>`:''}</ul>`:`<p class="k">${L('ui.none')}</p>`;}
 function show(n){
  const id=n.id(),info=$('info');clear();
  const nb=n.closedNeighborhood();cy.elements().addClass('dim');nb.removeClass('dim').addClass('hl');n.parent().removeClass('dim');
  if(n.data('kind')==='crate'){const c=G.crates.find(x=>x.id===id);
-  info.innerHTML=`<h3>${esc(id)}</h3><p>${fmt(c.loc_lib)} lignes de bibliothèque, ${fmt(c.loc_targets)} dans bins, exemples et tests.</p><p><span class="k">Modules</span> ${c.mods} · <span class="k">bins</span> ${c.bins} · <span class="k">exemples</span> ${c.examples} · <span class="k">tests</span> ${c.tests}</p><p class="k">Dépend de</p>${list(c.deps,d=>esc(d)+(c.deps_unused.includes(d)?' <span class="bad">inutilisée</span>':c.deps_test_only.includes(d)?' <span class="bad">tests seulement</span>':''))}<p class="k">Statut des modules</p>${list(Object.entries(c.status),([k,v])=>`<span class="tag" style="background:${COL[k]}">${esc(ST[k][0])}</span> ${v}`)}`;return;}
- if(n.data('kind')==='parent'){info.innerHTML=`<h3>${esc(n.data('label'))}</h3><p>${n.children().length} modules affichés.</p>`;return;}
+  info.innerHTML=`<h3>${esc(id)}</h3><p>${L('ui.code.crate_loc',{lib:fmt(c.loc_lib),other:fmt(c.loc_targets)})}</p><p><span class="k">${L('ui.code.modules')}</span> ${c.mods} · <span class="k">bins</span> ${c.bins} · <span class="k">${L('ui.code.examples')}</span> ${c.examples} · <span class="k">${L('ui.g3.tests')}</span> ${c.tests}</p><p class="k">${L('ui.code.depends')}</p>${list(c.deps,d=>esc(d)+(c.deps_unused.includes(d)?` <span class="bad">${L('ui.code.unused')}</span>`:c.deps_test_only.includes(d)?` <span class="bad">${L('ls.tests')}</span>`:''))}<p class="k">${L('ui.code.mod_status')}</p>${list(Object.entries(c.status),([k,v])=>`<span class="tag" style="background:${COL[k]}">${esc(ST[k][0])}</span> ${v}`)}`;return;}
+ if(n.data('kind')==='parent'){info.innerHTML=`<h3>${esc(n.data('label'))}</h3><p>${L('ui.code.shown',{n:n.children().length})}</p>`;return;}
  if(n.data('kind')==='tgt'){const t=tById[id];
-  info.innerHTML=`<h3>${esc(t.name)}</h3><p><span class="k">${t.kind==='bin'?'Binaire':'Exemple'} de</span> ${esc(t.crate)} · ${fmt(t.loc)} lignes</p><p>${ghA(t.path)}</p>${t.flags.length?`<p class="k">Modes</p><p>${t.flags.slice(0,30).map(f=>`<code>${esc(f)}</code>`).join(' ')}</p>`:''}<p class="k">Workflows SML-GENIUS</p>${list(t.wf)}<p class="k">RemoteOps / scirust</p>${list(t.ext)}<p class="k">Modules utilisés</p>${list(t.uses)}`;return;}
+  info.innerHTML=`<h3>${esc(t.name)}</h3><p><span class="k">${L(t.kind==='bin'?'ui.code.bin_of':'ui.code.example_of')}</span> ${esc(t.crate)} · ${L('ui.lines_n',{n:fmt(t.loc),c:t.loc})}</p><p>${ghA(t.path)}</p>${t.flags.length?`<p class="k">${L('ui.layer.flags')}</p><p>${t.flags.slice(0,30).map(f=>`<code>${esc(f)}</code>`).join(' ')}</p>`:''}<p class="k">${L('ui.code.workflows')}</p>${list(t.wf)}<p class="k">${L('ui.code.external')}</p>${list(t.ext)}<p class="k">${L('ui.code.mods_used')}</p>${list(t.uses)}`;return;}
  const d=byId[id],iss=issuesBy[id]||[];
  const sugg=[];iss.forEach(i=>i.links.forEach(l=>sugg.push(l)));
  sugg.forEach(l=>{if(cy.getElementById(l.host).length){cy.add({group:'edges',data:{id:'sug:'+id+'>'+l.host,source:l.host,target:id},classes:'sug'});cy.getElementById(l.host).removeClass('dim').addClass('hl');}});
- info.innerHTML=`<h3>${esc(d.name)}</h3><p><span class="tag" style="background:${COL[d.status]}">${esc(ST[d.status][0])}</span> <span class="k">${esc(d.crate)}</span></p><p>${ghA(d.path)}<br>${fmt(d.loc)} lignes · ${d.files} fichier${d.files>1?'s':''} · utilisé par ${d.fan_in} module${d.fan_in>1?'s':''} · en utilise ${d.fan_out}${recent[id]?` · <b>${recent[id]} modif. récentes</b>`:''}</p>
- ${iss.length?`<p class="k">Problèmes</p><ul>${iss.map(i=>`<li>${SEV[i.severity][2]} ${md(i.title)}<br><span class="k">${md(i.fix)}</span></li>`).join('')}</ul>`:''}
- ${sugg.length?`<p class="k">Liaisons proposées (vert dans le graphe)</p><ul>${sugg.map(l=>`<li>${md(l.label)} <span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></li>`).join('')}</ul>`:''}
- <p class="k">Modules qui l'utilisent</p>${list([...d.in_lib,...d.in_x])}<p class="k">Binaires et exemples</p>${list([...d.in_bin,...d.in_ex])}<p class="k">Tests</p>${list(d.in_test)}${d.wf.length?`<p class="k">Tests ciblés par workflow</p>${list(d.wf)}`:''}${d.items.length?`<p class="k">Éléments publics</p><p>${d.items.slice(0,14).map(x=>`<code>${esc(x)}</code>`).join(' ')}</p>`:''}`;
+ info.innerHTML=`<h3>${esc(d.name)}</h3><p><span class="tag" style="background:${COL[d.status]}">${esc(ST[d.status][0])}</span> <span class="k">${esc(d.crate)}</span></p><p>${ghA(d.path)}<br>${L('ui.code.mod_line',{loc:fmt(d.loc),c:d.loc,files:d.files,fan_in:d.fan_in,fan_out:d.fan_out})}${recent[id]?` · <b>${L('ui.issue.recent',{n:recent[id]})}</b>`:''}</p>
+ ${iss.length?`<p class="k">${L('ui.layer.issues')}</p><ul>${iss.map(i=>`<li>${SEV[i.severity][2]} ${md(i.title)}<br><span class="k">${md(i.fix)}</span></li>`).join('')}</ul>`:''}
+ ${sugg.length?`<p class="k">${L('ui.code.links')}</p><ul>${sugg.map(l=>`<li>${md(l.label)} <span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></li>`).join('')}</ul>`:''}
+ <p class="k">${L('ui.code.users')}</p>${list([...d.in_lib,...d.in_x])}<p class="k">${L('ui.code.bins')}</p>${list([...d.in_bin,...d.in_ex])}<p class="k">${L('ui.g3.tests')}</p>${list(d.in_test)}${d.wf.length?`<p class="k">${L('ui.code.wf_tests')}</p>${list(d.wf)}`:''}${d.items.length?`<p class="k">${L('ui.code.items')}</p><p>${d.items.slice(0,14).map(x=>`<code>${esc(x)}</code>`).join(' ')}</p>`:''}`;
 }
 function focus(id){
  if(!cy)return;if(view!=='mod'){setView('mod');}
@@ -89,7 +89,7 @@ function focus(id){
  cy.animate({fit:{eles:e.closedNeighborhood(),padding:80}},{duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:350});
 }
 function setView(v){view=v;$('vMod').setAttribute('aria-pressed',v==='mod');$('vCrate').setAttribute('aria-pressed',v==='crate');
- if(v==='crate')$('info').innerHTML='<h3>Vue crates</h3><p>Taille = lignes du crate. Orange : plus de 30 % de ses modules hors de tout chemin vers un point d\'entrée lancé. Une flèche rouge pointillée est une dépendance déclarée que le code de <code>src/</code> n\'utilise pas.</p>';build();}
+ if(v==='crate')$('info').innerHTML=`<h3>${L('ui.code.crate_view')}</h3><p>${L('ui.code.crate_view_p')}</p>`;build();}
 chips();
 $('crateSel').innerHTML+=G.crates.map(c=>`<option value="${esc(c.id)}">${esc(c.id)}</option>`).join('');
 build();

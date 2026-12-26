@@ -1,42 +1,52 @@
-/* Rapport repotopo : toutes les vues sauf la structure 3D (graph3d.js), le
-   graphe 2D (code.js) et les activations (r3.js). Les données sont dans window.TOPO. */
+/* repotopo report: every view except the 3D structure (graph3d.js), the 2D
+   graph (code.js) and activations (r3.js). Data is in window.TOPO, texts in
+   window.I18N (i18n.js). */
 (function(){
-const T=window.TOPO;
+const T=window.TOPO,{L,fmt}=window.I18N;
+window.I18N.applyStatic();window.I18N.picker(document.getElementById('langSel'));
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fr=(n,d=0)=>Number(n).toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:d});
+const fr=fmt;
 const md=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const gh=(path,line)=>path?`https://github.com/${T.repo}/blob/${T.head.sha||'main'}/${path}${line?'#L'+line:''}`:null;
 const ghA=(path,line)=>path?`<a href="${gh(path,line)}" target="_blank" rel="noopener"><code>${esc(path)}${line?':'+line:''}</code></a>`:'';
-const SEV={'critique':['Critique','--sev-critique','■'],'élevé':['Élevé','--sev-eleve','▲'],'moyen':['Moyen','--sev-moyen','●'],'faible':['Faible','--sev-faible','○'],'info':['Info','--sev-info','i']};
+const SEV={'critique':[L('sev.critique'),'--sev-critique','■'],'élevé':[L('sev.eleve'),'--sev-eleve','▲'],'moyen':[L('sev.moyen'),'--sev-moyen','●'],'faible':[L('sev.faible'),'--sev-faible','○'],'info':[L('sev.info'),'--sev-info','i']};
 const sevTag=s=>`<span class="sev" style="background:${css(SEV[s][1])}">${SEV[s][2]} ${SEV[s][0]}</span>`;
-const ST={produit:['Produit','--st-produit'],workflow:['Lancé en CI ou par un lanceur','--st-workflow'],bin_hors_ci:['Exécutable jamais lancé','--st-bin'],api:['API publique','--st-api'],test_ci:['Tests ciblés en CI','--st-testci'],test_seul:['Tests seulement','--st-test'],lib_seul:['Chaîne morte','--st-dead'],orphelin:['Orphelin','--st-dead']};
-const LS={en_service:['En service','--st-produit'],lancable:['Lançable, jamais lancé','--st-bin'],tests:['Tests seulement','--st-test'],non_atteint:['Code non atteint','--st-dead'],doc:['Documents ou workflows seuls','--sev-faible']};
-window.TOPO_UI={$,esc,fr,md,css,gh,ghA,ST,SEV,sevTag};
+const ST={produit:[L('st.produit'),'--st-produit'],workflow:[L('st.workflow'),'--st-workflow'],bin_hors_ci:[L('st.bin_hors_ci'),'--st-bin'],api:[L('st.api'),'--st-api'],test_ci:[L('st.test_ci'),'--st-testci'],test_seul:[L('st.test_seul'),'--st-test'],lib_seul:[L('st.lib_seul'),'--st-dead'],orphelin:[L('st.orphelin'),'--st-dead']};
+const LS={en_service:[L('ls.en_service'),'--st-produit'],lancable:[L('ls.lancable'),'--st-bin'],tests:[L('ls.tests'),'--st-test'],non_atteint:[L('ls.non_atteint'),'--st-dead'],doc:[L('ls.doc'),'--sev-faible']};
+window.TOPO_UI={$,esc,fr,md,css,gh,ghA,ST,SEV,sevTag,L};
 const live=T.issues.filter(i=>!i.accepted);
+const WIRING=['orphan_module','unwired_island','unreached_module','unwired_layer'];
 const M=T.metrics,D=T.diff||{},BM=D.base_metrics||{};
 
-/* ---------- en-tête ---------- */
+/* ---------- header ---------- */
 function headline(){
  const n=(D.new||[]).length,r=(D.resolved||[]).length;
- const pr=T.head.pr?`la PR #${T.head.pr}`:`le commit ${T.head.short}`;
+ const who=T.head.pr?L('ui.head.pr',{pr:T.head.pr}):L('ui.head.commit',{sha:T.head.short});
  let first;
- if(!T.diff)first=`${M.critique+M.eleve} problèmes critiques ou élevés`;
- else if(n)first=`${pr[0].toUpperCase()+pr.slice(1)} introduit ${n} problème${n>1?'s':''}${r?` et en résout ${r}`:''}`;
- else if(r)first=`${pr[0].toUpperCase()+pr.slice(1)} résout ${r} problème${r>1?'s':''} sans en introduire`;
- else first=`${pr[0].toUpperCase()+pr.slice(1)} ne change rien à la santé du dépôt`;
+ if(!T.diff)first=L('ui.head.prio',{n:M.critique+M.eleve});
+ else if(n)first=r?L('ui.head.introduces_resolves',{who,n,r}):L('ui.head.introduces',{who,n});
+ else if(r)first=L('ui.head.resolves',{who,r});
+ else first=L('ui.head.nochange',{who});
  const top=live.filter(i=>i.severity==='critique'||i.severity==='élevé');
  const cats={};top.forEach(i=>cats[i.category]=(cats[i.category]||0)+1);
  const lead=Object.entries(cats).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([c,n])=>`${n} × ${c.toLowerCase()}`).join(', ');
- const rest=top.length?`${top.length} problème${top.length>1?'s':''} prioritaire${top.length>1?'s':''} restent ouverts (${lead})`:`aucun problème prioritaire ouvert`;
- $('headline').textContent=`${first} ; ${rest}.`;
- $('subline').innerHTML=`<span class="score" style="--c:${T.score>=75?'#0aac23':T.score>=50?'#fbb315':'#dc3c3d'}" title="Note de santé sur 100">${T.score}</span><span>Analyse de <code>${esc(T.repo)}</code>${T.head.ref?`, <code>${esc(T.head.ref)}</code>`:''} au commit <a href="https://github.com/${T.repo}/commit/${esc(T.head.sha)}" target="_blank" rel="noopener"><code>${esc(T.head.short)}</code></a> du ${esc(T.head.date)} : « ${esc(T.head.subject)} ». ${fr(M.modules)} modules, ${fr(M.bins)} exécutables, ${fr(M.workflows)} workflows, ${fr(M.loc)} lignes${Object.keys(T.languages||{}).length?` (${Object.entries(T.languages).map(([k,v])=>`${esc(k)} : ${v} paquet${v>1?'s':''}`).join(', ')})`:''}. Générée le ${esc(T.generated_at.replace('T',' à ').replace('Z',' UTC'))}.</span>`;
- const nb=M.critique+M.eleve;if(nb){const a=document.querySelector('nav a[data-v=sante]');a.innerHTML+=`<span class="n" title="problèmes critiques ou élevés">${nb}</span>`;}
- $('foot').innerHTML=`Généré par <code>repotopo</code>${T.profile?' avec le profil privé du dépôt':''}. Lanceurs externes : ${Object.entries(T.external.repos||{}).map(([k,v])=>`${esc(k)} <code>${esc(v||'?')}</code>`).join(', ')||'aucun'}${T.external.generated_at?` (relevé du ${esc(T.external.generated_at)})`:''}. Classes de preuve : ${Object.values(T.evidence||{}).map(esc).join(' ; ')}. Cet outil n'établit que les deux premières ; un appel par réflexion, macro ou chaîne de caractères n'est pas vu.`;
+ const rest=top.length?L('ui.head.open',{n:top.length,lead}):L('ui.head.none_open');
+ first=first[0].toUpperCase()+first.slice(1);
+ $('headline').textContent=L('ui.head.line',{first,rest});
+ const langs=Object.keys(T.languages||{}).length?' ('+Object.entries(T.languages).map(([k,v])=>L('ui.head.lang_pkgs',{lang:k,n:v})).join(', ')+')':'';
+ $('subline').innerHTML=`<span class="score" style="--c:${T.score>=75?'#0aac23':T.score>=50?'#fbb315':'#dc3c3d'}" title="${esc(L('ui.head.score'))}">${T.score}</span><span>${L('ui.head.sub',{
+  repo:`<code>${esc(T.repo)}</code>`,ref:T.head.ref?`, <code>${esc(T.head.ref)}</code>`:'',
+  commit:`<a href="https://github.com/${T.repo}/commit/${esc(T.head.sha)}" target="_blank" rel="noopener"><code>${esc(T.head.short)}</code></a>`,
+  date:esc(T.head.date),subject:esc(T.head.subject),modules:fr(M.modules),bins:fr(M.bins),workflows:fr(M.workflows),loc:fr(M.loc),langs:esc(langs),
+  generated:esc(T.generated_at.replace('T',' ').replace('Z',' UTC'))})}</span>`;
+ const nb=M.critique+M.eleve;if(nb){const a=document.querySelector('nav a[data-v=sante]');a.innerHTML+=`<span class="n" title="${esc(L('ui.head.prio_title'))}">${nb}</span>`;}
+ const ext=Object.entries(T.external.repos||{}).map(([k,v])=>`${esc(k)} <code>${esc(v||'?')}</code>`).join(', ')||esc(L('ui.none'));
+ $('foot').innerHTML=L('ui.foot',{profile:T.profile?L('ui.foot.profile'):'',ext,when:T.external.generated_at?L('ui.foot.when',{date:esc(T.external.generated_at)}):'',evidence:Object.values(T.evidence||{}).map(esc).join(' ; ')});
 }
 
-/* ---------- santé ---------- */
+/* ---------- health ---------- */
 function spark(key,bad){
  const pts=T.history.map(h=>h.metrics[key]).filter(v=>v!=null);if(pts.length<2)return'';
  const w=140,h=26,mn=Math.min(...pts),mx=Math.max(...pts),sx=i=>i*(w-6)/(pts.length-1)+3,sy=v=>mx===mn?h/2:h-3-(v-mn)/(mx-mn)*(h-6);
@@ -44,53 +54,53 @@ function spark(key,bad){
  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="#8f7aa8" stroke-width="2" stroke-linejoin="round"/><circle cx="${sx(pts.length-1)}" cy="${sy(pts.at(-1))}" r="3" fill="${bad?'#ff8fa3':'#f6eff8'}"/></svg>`;
 }
 function kpis(){
- const K=[['critique','problèmes critiques',1],['eleve','problèmes élevés',1],['orphelins','modules orphelins',1],['tests_seuls','modules atteints seulement par des tests',1],['non_atteints','modules hors de tout chemin',1],['jamais_lances','exécutables jamais lancés',1],['cycles','cycles entre modules',1],['modules','modules',0]];
+ const K=[['critique',L('ui.kpi.critique'),1],['eleve',L('ui.kpi.eleve'),1],['orphelins',L('ui.kpi.orphelins'),1],['tests_seuls',L('ui.kpi.tests_seuls'),1],['non_atteints',L('ui.kpi.non_atteints'),1],['jamais_lances',L('ui.kpi.jamais_lances'),1],['cycles',L('ui.kpi.cycles'),1],['modules',L('ui.kpi.modules'),0]];
  $('kpis').innerHTML=K.map(([k,l,bad])=>{const v=M[k],b=BM[k];const d=b==null?'':v-b;
   const ds=d===''||d===0?'':`<span class="d ${(d>0)===!!bad?'up':'down'}">${d>0?'+':''}${d}</span>`;
   return `<div><b>${fr(v)}${ds}</b><span>${l}</span>${spark(k,bad&&v>0)}</div>`;}).join('');
 }
 function lastMerge(){
  const el=$('lastmerge');
- if(!T.diff){el.innerHTML='<h3>Dernière fusion</h3><p class="k">Pas de révision de comparaison.</p>';return;}
+ if(!T.diff){el.innerHTML=`<h3>${L('ui.last.title')}</h3><p class="k">${L('ui.last.nobase')}</p>`;return;}
  const n=D.new||[],r=D.resolved||[];
  const sc=(D.status_changes||[]);
  const item=i=>`<li>${SEV[i.severity][2]} ${md(i.title)}</li>`;
- el.innerHTML=`<h3>Depuis <code>${esc(D.base.short)}</code> (${esc(D.base.date)})</h3>
- <p>${n.length?`<b class="bad">${n.length} introduit${n.length>1?'s':''}</b>`:'<span class="ok">Aucun problème introduit</span>'} · ${r.length} résolu${r.length>1?'s':''} · ${D.loc_delta>=0?'+':''}${fr(D.loc_delta)} lignes de bibliothèque</p>
- ${n.length?`<p class="k">Introduits</p><ul>${n.slice(0,8).map(item).join('')}${n.length>8?`<li>… ${n.length-8} autres (filtre « Nouveaux seulement »)</li>`:''}</ul>`:''}
- ${r.length?`<p class="k">Résolus</p><ul>${r.slice(0,6).map(i=>`<li class="ok">✓ <span style="color:var(--ink)">${md(i.title)}</span></li>`).join('')}</ul>`:''}
- ${(D.modules_added||[]).length?`<p class="k">Modules ajoutés</p><p>${D.modules_added.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
- ${(D.modules_removed||[]).length?`<p class="k">Modules retirés</p><p>${D.modules_removed.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
- ${(D.flags_added||[]).length?`<p class="k">Nouveaux modes de ligne de commande</p><p>${D.flags_added.slice(0,10).map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
- ${sc.length?`<p class="k">Changements de raccordement</p><ul>${sc.slice(0,8).map(c=>`<li class="${c.better?'ok':'bad'}">${c.better?'↑':'↓'} <span style="color:var(--ink)"><code>${esc(c.id)}</code> : ${esc(ST[c.from][0])} → ${esc(ST[c.to][0])}</span></li>`).join('')}</ul>`:''}`;
+ el.innerHTML=`<h3>${L('ui.last.since',{base:`<code>${esc(D.base.short)}</code>`,date:esc(D.base.date)})}</h3>
+ <p>${n.length?`<b class="bad">${L('ui.last.introduced_n',{n:n.length})}</b>`:`<span class="ok">${L('ui.last.none_introduced')}</span>`} · ${L('ui.last.resolved_n',{n:r.length})} · ${L('ui.last.loc',{loc:(D.loc_delta>=0?'+':'')+fr(D.loc_delta)})}</p>
+ ${n.length?`<p class="k">${L('ui.last.introduced')}</p><ul>${n.slice(0,8).map(item).join('')}${n.length>8?`<li>${L('ui.last.more_new',{n:n.length-8})}</li>`:''}</ul>`:''}
+ ${r.length?`<p class="k">${L('ui.last.resolved')}</p><ul>${r.slice(0,6).map(i=>`<li class="ok">✓ <span style="color:var(--ink)">${md(i.title)}</span></li>`).join('')}</ul>`:''}
+ ${(D.modules_added||[]).length?`<p class="k">${L('ui.last.mod_added')}</p><p>${D.modules_added.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
+ ${(D.modules_removed||[]).length?`<p class="k">${L('ui.last.mod_removed')}</p><p>${D.modules_removed.map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
+ ${(D.flags_added||[]).length?`<p class="k">${L('ui.last.flags')}</p><p>${D.flags_added.slice(0,10).map(m=>`<code>${esc(m)}</code>`).join(', ')}</p>`:''}
+ ${sc.length?`<p class="k">${L('ui.last.wiring')}</p><ul>${sc.slice(0,8).map(c=>`<li class="${c.better?'ok':'bad'}">${c.better?'↑':'↓'} <span style="color:var(--ink)"><code>${esc(c.id)}</code> : ${esc(ST[c.from][0])} → ${esc(ST[c.to][0])}</span></li>`).join('')}</ul>`:''}`;
 }
 function fronts(){
  const rec=Object.entries(T.activity.recent);const byCrate={};
  rec.forEach(([id,n])=>{const c=id.includes('::')?id.split('::')[0]:id.split(':')[1];byCrate[c]=(byCrate[c]||0)+n;});
  const top=rec.sort((a,b)=>b[1]-a[1]).slice(0,8);
- const unwired=live.filter(i=>i.recent>0&&['Îlot non raccordé','Module orphelin','Module non atteint','Couche non raccordée'].includes(i.category)).slice(0,6);
+ const unwired=live.filter(i=>i.recent>0&&WIRING.includes(i.cat)).slice(0,6);
  const fams=T.layers.families.filter(f=>f.recent>0).slice(0,6);
- $('fronts').innerHTML=`<h3>Fronts actifs (${T.activity.days} derniers jours)</h3>
- <p class="k">Couches les plus travaillées</p><p>${fams.map(f=>`<button class="pill" style="--c:${css(LS[(T.layers.layers.find(l=>l.id===f.latest)||{}).state||'doc'][1])}" data-layer="${esc(f.latest)}">${esc(f.latest)} · ${f.recent} modif.</button>`).join(' ')||'<span class="k">aucune</span>'}</p>
- <p class="k">Éléments les plus modifiés</p><ul>${top.map(([id,n])=>`<li><code>${esc(id)}</code> <span class="k">${n} commit${n>1?'s':''}</span></li>`).join('')}</ul>
- ${unwired.length?`<p class="k">Travail récent sans raccord au modèle</p><ul>${unwired.map(i=>`<li class="bad"><span style="color:var(--ink)">${md(i.title)}</span></li>`).join('')}</ul>`:''}`;
+ $('fronts').innerHTML=`<h3>${L('ui.fronts.title',{days:T.activity.days})}</h3>
+ <p class="k">${L('ui.fronts.layers')}</p><p>${fams.map(f=>`<button class="pill" style="--c:${css(LS[(T.layers.layers.find(l=>l.id===f.latest)||{}).state||'doc'][1])}" data-layer="${esc(f.latest)}">${esc(f.latest)} · ${L('ui.changes_n',{n:f.recent})}</button>`).join(' ')||`<span class="k">${L('ui.none')}</span>`}</p>
+ <p class="k">${L('ui.fronts.items')}</p><ul>${top.map(([id,n])=>`<li><code>${esc(id)}</code> <span class="k">${L('ui.commits_n',{n})}</span></li>`).join('')}</ul>
+ ${unwired.length?`<p class="k">${L('ui.fronts.unwired')}</p><ul>${unwired.map(i=>`<li class="bad"><span style="color:var(--ink)">${md(i.title)}</span></li>`).join('')}</ul>`:''}`;
  $('fronts').onclick=e=>{const b=e.target.closest('[data-layer]');if(b){location.hash='couches';setTimeout(()=>layerInfo(b.dataset.layer),0);}};
 }
 const filt={sev:new Set(['critique','élevé','moyen','faible','info']),cat:'',crate:'',q:'',onlyNew:false,acc:false,limit:60};
 function issueCrate(i){return i.node?(i.node.includes('::')?i.node.split('::')[0]:i.node.split(':')[1]):(i.path&&i.path.startsWith('crates/')?i.path.split('/')[1]:'');}
 function issueHtml(i){
  const loc=i.path?ghA(i.path,i.line):'';
- const links=i.links&&i.links.length?`<details><summary>${i.links.length} liaison${i.links.length>1?'s':''} proposée${i.links.length>1?'s':''}</summary>${i.links.map(l=>`<div class="link">→ ${md(l.label)} ${ghA(l.path)}<br><span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></div>`).join('')}</details>`:'';
- return `<article class="issue" style="--c:${css(SEV[i.severity][1])}"><h3>${sevTag(i.severity)}${i.new?'<span class="new">nouveau</span>':''}<span>${md(i.title)}</span></h3>
- <div class="meta"><span>${esc(i.category)}</span>${i.since?`<span>depuis le ${esc(i.since)}</span>`:''}${i.recent?`<span>${i.recent} modif. récentes</span>`:''}${i.accepted?`<span class="ok">accepté : ${esc(i.accepted)}</span>`:''}</div>
- <p style="margin:6px 0 0">${md(i.detail)}</p><p class="fix"><b>Correction proposée :</b> ${md(i.fix)}</p>
- <div class="meta">${loc}${i.node?`<button data-focus="${esc(i.node)}" style="min-height:30px;padding:2px 10px">Voir dans le graphe</button>`:''}<span class="k" title="clé d'allowlist">${esc(i.key)}</span></div>${links}</article>`;
+ const links=i.links&&i.links.length?`<details><summary>${L('ui.issue.links_n',{n:i.links.length})}</summary>${i.links.map(l=>`<div class="link">→ ${md(l.label)} ${ghA(l.path)}<br><span class="k">${esc(l.reasons.join(' ; '))}</span><br><code>${esc(l.code)}</code></div>`).join('')}</details>`:'';
+ return `<article class="issue" style="--c:${css(SEV[i.severity][1])}"><h3>${sevTag(i.severity)}${i.new?`<span class="new">${L('ui.issue.new')}</span>`:''}<span>${md(i.title)}</span></h3>
+ <div class="meta"><span>${esc(i.category)}</span>${i.since?`<span>${L('ui.issue.since',{date:esc(i.since)})}</span>`:''}${i.recent?`<span>${L('ui.issue.recent',{n:i.recent})}</span>`:''}${i.accepted?`<span class="ok">${L('ui.issue.accepted',{why:esc(i.accepted)})}</span>`:''}</div>
+ <p style="margin:6px 0 0">${md(i.detail)}</p><p class="fix"><b>${L('ui.issue.fix')}</b> ${md(i.fix)}</p>
+ <div class="meta">${loc}${i.node?`<button data-focus="${esc(i.node)}" style="min-height:30px;padding:2px 10px">${L('ui.issue.see_graph')}</button>`:''}<span class="k" title="${esc(L('ui.issue.key'))}">${esc(i.key)}</span></div>${links}</article>`;
 }
 function renderIssues(){
  const q=filt.q.toLowerCase();
  const rows=T.issues.filter(i=>(filt.acc||!i.accepted)&&filt.sev.has(i.severity)&&(!filt.cat||i.category===filt.cat)&&(!filt.crate||issueCrate(i)===filt.crate)&&(!filt.onlyNew||i.new)&&(!q||(i.title+' '+i.detail+' '+i.key).toLowerCase().includes(q)));
- $('icount').textContent=`${rows.length} affiché${rows.length>1?'s':''} sur ${T.issues.length}`;
- $('issues').innerHTML=rows.slice(0,filt.limit).map(issueHtml).join('')||'<p class="k">Aucun problème ne correspond aux filtres.</p>';
+ $('icount').textContent=L('ui.issues.count',{n:rows.length,total:T.issues.length});
+ $('issues').innerHTML=rows.slice(0,filt.limit).map(issueHtml).join('')||`<p class="k">${L('ui.issues.none')}</p>`;
  $('more').hidden=rows.length<=filt.limit;
 }
 function initIssues(){
@@ -110,54 +120,54 @@ function initIssues(){
  renderIssues();
 }
 
-/* ---------- liaisons ---------- */
+/* ---------- links ---------- */
 function liaisons(){
  const groups={},nolink=[];
- live.forEach(i=>{if(!['Module orphelin','Îlot non raccordé','Module non atteint','Couche non raccordée'].includes(i.category))return;
+ live.forEach(i=>{if(!WIRING.includes(i.cat))return;
   if(!i.links.length){nolink.push(i);return;}
   const l=i.links[0];(groups[l.host]=groups[l.host]||{label:l.label,path:l.path,items:[]}).items.push({i,l});});
  const order=Object.entries(groups).sort((a,b)=>b[1].items.length-a[1].items.length||b[1].items[0].l.score-a[1].items[0].l.score);
  const render=q=>{q=q.toLowerCase();let shown=0;
   $('lots').innerHTML=order.map(([h,g],k)=>{const its=g.items.filter(({i,l})=>!q||(i.title+l.label+l.code).toLowerCase().includes(q));if(!its.length)return'';shown+=its.length;
-   return `<div class="lot"><h3>Lot ${k+1} : raccorder ${its.length} élément${its.length>1?'s':''} à ${md(g.label)}</h3><p class="k">${ghA(g.path)}</p><ol>${its.map(({i,l})=>`<li>${sevTag(i.severity)} ${md(i.title)} <span class="k">(score ${fr(l.score,1)} : ${esc(l.reasons.join(' ; '))})</span><br><code>${esc(l.code)}</code> ${i.node?`<button data-focus="${esc(i.node)}" style="min-height:28px;padding:1px 9px">graphe</button>`:''}</li>`).join('')}</ol></div>`;}).join('')||'<p class="k">Aucune liaison proposée.</p>';
-  $('lcount').textContent=`${shown} liaisons proposées vers ${order.length} points d'entrée`;};
+   return `<div class="lot"><h3>${L('ui.lot.title',{k:k+1,n:its.length,host:md(g.label)})}</h3><p class="k">${ghA(g.path)}</p><ol>${its.map(({i,l})=>`<li>${sevTag(i.severity)} ${md(i.title)} <span class="k">(score ${fr(l.score,1)} : ${esc(l.reasons.join(' ; '))})</span><br><code>${esc(l.code)}</code> ${i.node?`<button data-focus="${esc(i.node)}" style="min-height:28px;padding:1px 9px">${L('ui.lot.graph')}</button>`:''}</li>`).join('')}</ol></div>`;}).join('')||`<p class="k">${L('ui.lot.none')}</p>`;
+  $('lcount').textContent=L('ui.lot.count',{n:shown,hosts:order.length});};
  render('');$('lq').oninput=e=>render(e.target.value);
  const nodes=Object.fromEntries(T.graph.nodes.map(n=>[n.id,n]));
- $('nolink').innerHTML=nolink.map(i=>{const n=nodes[i.node]||{};return `<tr><td>${i.node?`<code>${esc(i.node)}</code>`:esc(i.title)}</td><td>${esc(i.category)}</td><td class="n">${n.loc?fr(n.loc):''}</td><td>${esc(i.since||'')}</td></tr>`;}).join('')||'<tr><td colspan="4" class="k">aucun</td></tr>';
+ $('nolink').innerHTML=nolink.map(i=>{const n=nodes[i.node]||{};return `<tr><td>${i.node?`<code>${esc(i.node)}</code>`:esc(i.title)}</td><td>${esc(i.category)}</td><td class="n">${n.loc?fr(n.loc):''}</td><td>${esc(i.since||'')}</td></tr>`;}).join('')||'<tr><td colspan="4" class="k">'+esc(L('ui.none'))+'</td></tr>';
 }
 
-/* ---------- couches ---------- */
+/* ---------- layers ---------- */
 const LMAP=Object.fromEntries(T.layers.layers.map(l=>[l.id,l]));
 function couches(){
- const F=T.layers.families,L=T.layers.layers;
- const cnt={};L.forEach(l=>cnt[l.state]=(cnt[l.state]||0)+1);
- $('couchesSub').textContent=`${L.length} couches dans ${F.length} familles, repérées automatiquement dans les noms de drapeaux, de fichiers, de documents et de workflows. ${cnt.en_service||0} sont en service (atteintes par un point d'entrée lancé), ${(cnt.tests||0)+(cnt.non_atteint||0)} ont du code sans chemin vers le modèle. Une même étiquette peut désigner deux choses différentes dans deux familles de documents : la fiche montre d'où vient chaque mention.`;
- $('layerLegend').innerHTML=Object.entries(LS).map(([k,v])=>`<span><i style="background:${css(v[1])}"></i>${v[0]} · ${cnt[k]||0}</span>`).join('')+'<span><i style="background:transparent;box-shadow:0 0 0 2px #f6eff8 inset"></i>dernière en service</span>';
- $('fams').innerHTML=F.map(f=>`<div class="fam"><div><h3>${esc(f.family)}</h3><span class="k">${f.members.length} couche${f.members.length>1?'s':''}${f.latest_live?` · en service : ${esc(f.latest_live)}`:''}${f.recent?` · ${f.recent} modif. récentes`:''}</span></div><div class="pills">${f.members.map(id=>{const l=LMAP[id];return `<button class="pill${id===f.latest_live?' live':''}" style="--c:${css(LS[l.state][1])}" data-layer="${esc(id)}" title="${esc(LS[l.state][0])}">${esc(id)}</button>`;}).join('')}</div></div>`).join('');
+ const F=T.layers.families,LL=T.layers.layers;
+ const cnt={};LL.forEach(l=>cnt[l.state]=(cnt[l.state]||0)+1);
+ $('couchesSub').textContent=L('ui.layers.sub',{n:LL.length,fams:F.length,live:cnt.en_service||0,dead:(cnt.tests||0)+(cnt.non_atteint||0)});
+ $('layerLegend').innerHTML=Object.entries(LS).map(([k,v])=>`<span><i style="background:${css(v[1])}"></i>${v[0]} · ${cnt[k]||0}</span>`).join('')+`<span><i style="background:transparent;box-shadow:0 0 0 2px #f6eff8 inset"></i>${L('ui.layers.latest_live')}</span>`;
+ $('fams').innerHTML=F.map(f=>`<div class="fam"><div><h3>${esc(f.family)}</h3><span class="k">${L('ui.layers.n',{n:f.members.length})}${f.latest_live?` · ${L('ui.layers.live',{id:esc(f.latest_live)})}`:''}${f.recent?` · ${L('ui.issue.recent',{n:f.recent})}`:''}</span></div><div class="pills">${f.members.map(id=>{const l=LMAP[id];return `<button class="pill${id===f.latest_live?' live':''}" style="--c:${css(LS[l.state][1])}" data-layer="${esc(id)}" title="${esc(LS[l.state][0])}">${esc(id)}</button>`;}).join('')}</div></div>`).join('');
  $('fams').onclick=e=>{const b=e.target.closest('[data-layer]');if(b)layerInfo(b.dataset.layer);};
 }
 function layerInfo(id){
  const l=LMAP[id];if(!l)return;
- const li=(a,f)=>a.length?`<ul>${a.slice(0,25).map(x=>`<li>${f?f(x):esc(x)}</li>`).join('')}${a.length>25?`<li>… ${a.length-25} autres</li>`:''}</ul>`:'<p class="k">aucun</p>';
+ const li=(a,f)=>a.length?`<ul>${a.slice(0,25).map(x=>`<li>${f?f(x):esc(x)}</li>`).join('')}${a.length>25?`<li>${L('ui.more_n',{n:a.length-25})}</li>`:''}</ul>`:`<p class="k">${L('ui.none')}</p>`;
  const iss=live.filter(i=>i.key==='couche:'+id||l.code.includes(i.node));
  const maps=T.maps.filter(m=>m.layer===id),snaps=T.snapshots.filter(s=>s.layer===id);
- $('layerInfo').innerHTML=`<h3>Couche ${esc(id)}</h3><p><span class="tag" style="background:${css(LS[l.state][1])}">${esc(LS[l.state][0])}</span>${l.last?` <span class="k">dernière modification du code : ${esc(l.last)}</span>`:''}</p>
- ${maps.length||snaps.length?`<p>${maps.map(m=>`<button data-map="${esc(m.id)}">Carte vérifiée : ${esc(m.title)}</button>`).join(' ')} ${snaps.length?'<button data-go="activations">Activations mesurées</button>':''}</p>`:''}
- <p class="k">Modes de ligne de commande</p>${li(l.flags,x=>`<code>${esc(x)}</code>`)}
- <p class="k">Code</p>${li(l.code,x=>`<button data-focus="${esc(x)}" style="min-height:26px;padding:0 8px;font-size:13px">${esc(x)}</button>`)}
- <p class="k">Documents</p>${li(l.docs,x=>ghA(x))}<p class="k">Workflows</p>${li(l.workflows,x=>ghA('.github/workflows/'+x))}
- ${iss.length?`<p class="k">Problèmes</p><ul>${iss.slice(0,10).map(i=>`<li>${SEV[i.severity][2]} ${md(i.title)}</li>`).join('')}</ul>`:''}`;
+ $('layerInfo').innerHTML=`<h3>${L('ui.layer.title',{id:esc(id)})}</h3><p><span class="tag" style="background:${css(LS[l.state][1])}">${esc(LS[l.state][0])}</span>${l.last?` <span class="k">${L('ui.layer.last',{date:esc(l.last)})}</span>`:''}</p>
+ ${maps.length||snaps.length?`<p>${maps.map(m=>`<button data-map="${esc(m.id)}">${L('ui.layer.map',{title:esc(m.title)})}</button>`).join(' ')} ${snaps.length?`<button data-go="activations">${L('ui.layer.acts')}</button>`:''}</p>`:''}
+ <p class="k">${L('ui.layer.flags')}</p>${li(l.flags,x=>`<code>${esc(x)}</code>`)}
+ <p class="k">${L('ui.layer.code')}</p>${li(l.code,x=>`<button data-focus="${esc(x)}" style="min-height:26px;padding:0 8px;font-size:13px">${esc(x)}</button>`)}
+ <p class="k">${L('ui.layer.docs')}</p>${li(l.docs,x=>ghA(x))}<p class="k">${L('ui.layer.workflows')}</p>${li(l.workflows,x=>ghA('.github/workflows/'+x))}
+ ${iss.length?`<p class="k">${L('ui.layer.issues')}</p><ul>${iss.slice(0,10).map(i=>`<li>${SEV[i.severity][2]} ${md(i.title)}</li>`).join('')}</ul>`:''}`;
  $('layerInfo').onclick=e=>{const m=e.target.closest('[data-map]');if(m){location.hash='cartes';setTimeout(()=>{$('mapSel').value=m.dataset.map;drawMap();},0);}const g=e.target.closest('[data-go]');if(g)location.hash=g.dataset.go;};
  $('layerInfo').scrollIntoView({block:'nearest'});
 }
 
-/* ---------- évolution ---------- */
+/* ---------- evolution ---------- */
 function evolution(){
  const H=T.history;
- $('evoSub').textContent=H.length>1?`${H.length} points : un commit par semaine sur les ${H.length-1} dernières semaines, puis la tête. Chaque point est une analyse complète de la révision.`:'Historique non calculé pour cette génération (option --weeks).';
- const S=[['critique','Problèmes critiques'],['eleve','Problèmes élevés'],['orphelins','Modules orphelins'],['tests_seuls','Modules atteints seulement par des tests'],['jamais_lances','Bins et exemples jamais lancés'],['cycles','Cycles'],['modules','Modules'],['loc','Lignes de code']];
+ $('evoSub').textContent=H.length>1?L('ui.evo.sub',{n:H.length,weeks:H.length-1}):L('ui.evo.none');
+ const S=[['critique',L('ui.evo.critique')],['eleve',L('ui.evo.eleve')],['orphelins',L('ui.evo.orphelins')],['tests_seuls',L('ui.evo.tests_seuls')],['jamais_lances',L('ui.evo.jamais_lances')],['cycles',L('ui.evo.cycles')],['modules',L('ui.evo.modules')],['loc',L('ui.evo.loc')]];
  if(H.length<2){$('evo').innerHTML='';}
- else $('evo').innerHTML=S.map(([k,l])=>`<div class="chart" data-k="${k}"><h3>${l}</h3><svg viewBox="0 0 300 120" role="img" aria-label="${esc(l)} au fil des semaines"></svg></div>`).join('');
+ else $('evo').innerHTML=S.map(([k,l])=>`<div class="chart" data-k="${k}"><h3>${l}</h3><svg viewBox="0 0 300 120" role="img" aria-label="${esc(L('ui.evo.aria',{what:l}))}"></svg></div>`).join('');
  document.querySelectorAll('#evo .chart').forEach(ch=>{const k=ch.dataset.k,svg=ch.querySelector('svg');const v=H.map(h=>h.metrics[k]);
   const mn=Math.min(...v),mx=Math.max(...v),pad=mx===mn?1:(mx-mn)*.12,lo=Math.max(0,mn-pad),hi=mx+pad;
   const x=i=>34+i*(256/(H.length-1)),y=val=>100-(val-lo)/(hi-lo)*84;
@@ -175,25 +185,25 @@ function evolution(){
    tip.hidden=false;tip.innerHTML=`<b>${fr(v[i])}</b> · ${esc(H[i].date)} · <code>${esc(H[i].sha)}</code><br><span class="k">${esc(H[i].subject.slice(0,70))}</span>`;
    const left=(x(i)/300)*r.width;tip.style.left=Math.min(left+12,ch.clientWidth-tip.offsetWidth-4)+'px';tip.style.top='34px';};
   svg.onpointerleave=()=>{tip.hidden=true;svg.querySelector('.cross').setAttribute('visibility','hidden');};});
- $('evoTable').innerHTML=`<thead><tr><th>Date</th><th>Commit</th>${S.map(s=>`<th class="n">${esc(s[1])}</th>`).join('')}<th>Sujet</th></tr></thead><tbody>${H.slice().reverse().map(h=>`<tr><td>${esc(h.date)}</td><td><code>${esc(h.sha)}</code></td>${S.map(s=>`<td class="n">${fr(h.metrics[s[0]])}</td>`).join('')}<td>${esc(h.subject)}</td></tr>`).join('')}</tbody>`;
+ $('evoTable').innerHTML=`<thead><tr><th>${L('ui.evo.date')}</th><th>${L('ui.evo.commit')}</th>${S.map(s=>`<th class="n">${esc(s[1])}</th>`).join('')}<th>${L('ui.evo.subject')}</th></tr></thead><tbody>${H.slice().reverse().map(h=>`<tr><td>${esc(h.date)}</td><td><code>${esc(h.sha)}</code></td>${S.map(s=>`<td class="n">${fr(h.metrics[s[0]])}</td>`).join('')}<td>${esc(h.subject)}</td></tr>`).join('')}</tbody>`;
 }
 
-/* ---------- cartes vérifiées ---------- */
+/* ---------- verified maps ---------- */
 const MC={on:'#5ec8e5',opt:'#e8d36b',off:'#ff4d6d',active:'#5ec8e5',optional:'#e8d36b',missing:'#ff4d6d'};
 function checksHtml(item){
- if(!item.checks||!item.checks.length)return'<p class="k">Aucune preuve déclarée.</p>';
- return `<p class="k">Preuves relues dans le code</p><ul>${item.checks.map(c=>`<li><span class="${c.ok?'ok':'bad'}">${c.ok?'✓':'⚠'}</span> ${md(c.text)}${c.path?' '+ghA(c.path,c.line):''}${c.why?` <span class="bad">${esc(c.why)}</span>`:''}</li>`).join('')}</ul>`;
+ if(!item.checks||!item.checks.length)return`<p class="k">${L('ui.map.no_evidence')}</p>`;
+ return `<p class="k">${L('ui.map.evidence')}</p><ul>${item.checks.map(c=>`<li><span class="${c.ok?'ok':'bad'}">${c.ok?'✓':'⚠'}</span> ${md(c.text)}${c.path?' '+ghA(c.path,c.line):''}${c.why?` <span class="bad">${esc(c.why)}</span>`:''}</li>`).join('')}</ul>`;
 }
 function initMaps(){
- if(!T.maps.length){$('v-cartes').innerHTML='<p class="sub">Aucune carte déclarée. Ajoutez un fichier dans <code>tools/topology/overlays/</code> (voir le README de l\'outil).</p>';return;}
- $('mapSel').innerHTML=T.maps.map(m=>`<option value="${esc(m.id)}">${esc(m.title)} (couche ${esc(m.layer)})</option>`).join('');
+ if(!T.maps.length){$('v-cartes').innerHTML=`<p class="sub">${L('ui.map.none')}</p>`;return;}
+ $('mapSel').innerHTML=T.maps.map(m=>`<option value="${esc(m.id)}">${esc(L('ui.map.option',{title:m.title,layer:m.layer}))}</option>`).join('');
  $('mapSel').onchange=drawMap;drawMap();
 }
 function drawMap(){
  const m=T.maps.find(x=>x.id===$('mapSel').value)||T.maps[0];const H=56,svg=$('map');
  const nb=Object.fromEntries(m.nodes.map(n=>[n.id,n]));
- $('mapState').innerHTML=m.stale?`<span class="bad">⚠ ${m.stale} affirmation${m.stale>1?'s':''} à revoir</span>`:'<span class="ok">✓ toutes les preuves retrouvées</span>';
- $('mapDesc').innerHTML=md(m.description)+` Fichier : ${ghA(m.file)}.`;
+ $('mapState').innerHTML=m.stale?`<span class="bad">⚠ ${L('ui.map.stale',{n:m.stale})}</span>`:`<span class="ok">✓ ${L('ui.map.ok')}</span>`;
+ $('mapDesc').innerHTML=md(m.description)+' '+L('ui.map.file',{file:ghA(m.file)});
  svg.setAttribute('viewBox',`0 0 ${m.viewBox[0]} ${m.viewBox[1]}`);
  const anchor=(n,o)=>{const cx=n.x+n.w/2,cy=n.y+H/2,dx=o.x+o.w/2-cx,dy=o.y+H/2-cy;const s=Math.max(Math.abs(dx)/(n.w/2),Math.abs(dy)/(H/2))||1;return[cx+dx/s,cy+dy/s];};
  let h=`<defs>${['active','optional','missing'].map(k=>`<marker id="mk-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${MC[k]}"/></marker>`).join('')}</defs>`;
@@ -208,25 +218,25 @@ function drawMap(){
  m.nodes.forEach(n=>{const c=MC[n.state];const badge=n.verified===false?'⚠':n.verified?'✓':'';
   h+=`<g class="mnode" tabindex="0" role="button" data-n="${esc(n.id)}" aria-label="${esc(n.title)}"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${H}" rx="9" fill="#241629" stroke="${c}" stroke-width="1.6" ${n.state==='off'?'stroke-dasharray="5 4"':''}/><circle cx="${n.x+14}" cy="${n.y+18}" r="5" fill="${c}"/><text x="${n.x+26}" y="${n.y+23}" fill="#f6eff8" font-size="14" font-weight="600">${esc(n.title)}</text><text x="${n.x+14}" y="${n.y+43}" fill="#bfaec8" font-size="11.5">${esc(n.sub)}</text>${badge?`<text x="${n.x+n.w-10}" y="${n.y+20}" text-anchor="end" font-size="13" fill="${badge==='✓'?'#7ee08f':'#ffb3a8'}">${badge}</text>`:''}</g>`;});
  svg.innerHTML=h;
- const STL={on:'Actif par défaut',opt:'Optionnel',off:'Non raccordé'};
+ const STL={on:L('ui.map.on'),opt:L('ui.map.opt'),off:L('ui.map.off')};
  const nodeInfo=n=>{const ins=m.edges.filter(e=>e.to===n.id),outs=m.edges.filter(e=>e.from===n.id);
-  const li=(a,f)=>a.length?`<ul>${a.map(e=>`<li><span style="color:${MC[e.kind]}">●</span> ${esc(nb[f(e)].title)}${e.label?` <span class="k">(${esc(e.label)})</span>`:''}</li>`).join('')}</ul>`:'<p class="k">aucune</p>';
-  $('mapInfo').innerHTML=`<h3>${esc(n.title)}</h3><p><span class="tag" style="background:${MC[n.state]}">${STL[n.state]}</span></p><p>${md(n.desc)}</p>${checksHtml(n)}<p class="k">Entrées</p>${li(ins,e=>e.from)}<p class="k">Sorties</p>${li(outs,e=>e.to)}${n.go?`<button data-go="${esc(n.go)}">Voir ses activations</button>`:''}`;};
- const edgeInfo=e=>{$('mapInfo').innerHTML=`<h3>${esc(e.title||(nb[e.from].title+' → '+nb[e.to].title))}</h3><p><span class="tag" style="background:${MC[e.kind]}">${{active:'Connexion active',optional:'Raccord optionnel',missing:'Liaison manquante'}[e.kind]}</span></p>${e.desc?`<p>${md(e.desc)}</p>`:''}${checksHtml(e)}${e.kind==='missing'&&e.verified===false?'<p class="bad">La preuve de l\'absence a disparu : la liaison existe peut-être désormais.</p>':''}`;};
+  const li=(a,f)=>a.length?`<ul>${a.map(e=>`<li><span style="color:${MC[e.kind]}">●</span> ${esc(nb[f(e)].title)}${e.label?` <span class="k">(${esc(e.label)})</span>`:''}</li>`).join('')}</ul>`:`<p class="k">${L('ui.none')}</p>`;
+  $('mapInfo').innerHTML=`<h3>${esc(n.title)}</h3><p><span class="tag" style="background:${MC[n.state]}">${STL[n.state]}</span></p><p>${md(n.desc)}</p>${checksHtml(n)}<p class="k">${L('ui.map.inputs')}</p>${li(ins,e=>e.from)}<p class="k">${L('ui.map.outputs')}</p>${li(outs,e=>e.to)}${n.go?`<button data-go="${esc(n.go)}">${L('ui.map.see_acts')}</button>`:''}`;};
+ const edgeInfo=e=>{$('mapInfo').innerHTML=`<h3>${esc(e.title||(nb[e.from].title+' → '+nb[e.to].title))}</h3><p><span class="tag" style="background:${MC[e.kind]}">${{active:L('ui.map.active'),optional:L('ui.map.optional'),missing:L('ui.map.missing')}[e.kind]}</span></p>${e.desc?`<p>${md(e.desc)}</p>`:''}${checksHtml(e)}${e.kind==='missing'&&e.verified===false?`<p class="bad">${L('ui.map.absence_gone')}</p>`:''}`;};
  svg.onclick=ev=>{const g=ev.target.closest('.mnode');if(g)return nodeInfo(nb[g.dataset.n]);const e=ev.target.closest('.medge');if(e)edgeInfo(m.edges[+e.dataset.e]);};
  svg.onkeydown=ev=>{const g=ev.target.closest('.mnode');if(g&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();nodeInfo(nb[g.dataset.n]);}};
  $('mapInfo').onclick=ev=>{const g=ev.target.closest('[data-go]');if(g)location.hash=g.dataset.go;};
- $('mapInfo').innerHTML=`<h3>Lire la carte</h3><p>Carte dessinée pour la couche ${esc(m.layer)}, point d'entrée <code>${esc(m.entry||'')}</code>. Chaque boîte et chaque flèche porte une preuve (motif dans un fichier, statut d'un module, drapeau) relue à chaque analyse : ✓ retrouvée, ⚠ perdue.</p><p>Cliquez une boîte ou une flèche pour sa fiche et ses preuves.</p>`;
+ $('mapInfo').innerHTML=`<h3>${L('ui.map.read')}</h3><p>${L('ui.map.read1',{layer:esc(m.layer),entry:`<code>${esc(m.entry||'')}</code>`})}</p><p>${L('ui.map.read2')}</p>`;
  $('mapMiss').innerHTML=m.edges.filter(e=>e.kind==='missing').concat(m.notes||[]).map(e=>`<article><h3>${e.verified===false?'<span class="bad">⚠</span> ':''}${esc(e.title)}</h3><p>${md(e.desc||'')}</p><p>${(e.checks||[]).map(c=>`<span class="${c.ok?'ok':'bad'}">${c.ok?'✓':'⚠'}</span> ${md(c.text)}`).join('<br>')}</p></article>`).join('');
 }
 
 /* ---------- prompt ---------- */
 function prompt(){
  $('prompt').value=T.prompt;
- $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(T.prompt);$('copied').textContent='Copié.';}catch(e){$('prompt').select();document.execCommand('copy');$('copied').textContent='Copié.';}};
+ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(T.prompt);$('copied').textContent=L('ui.prompt.copied');}catch(e){$('prompt').select();document.execCommand('copy');$('copied').textContent=L('ui.prompt.copied');}};
 }
 
-/* ---------- routage ---------- */
+/* ---------- routing ---------- */
 const VIEWS=['structure','sante','liaisons','couches','evolution','code','cartes','activations','prompt-v'];
 if(!(T.maps||[]).length)document.querySelector('nav a[data-v=cartes]').hidden=true;
 if(!(T.snapshots||[]).length)document.querySelector('nav a[data-v=activations]').hidden=true;
@@ -240,6 +250,6 @@ function route(){const v=(location.hash||'#structure').slice(1);const cur=VIEWS.
  window.__focus=null;}
 window.addEventListener('hashchange',route);
 headline();kpis();lastMerge();fronts();initIssues();liaisons();couches();evolution();initMaps();prompt();
-/* graph3d.js et r3.js sont chargés après ce fichier : router une fois tout chargé. */
+/* graph3d.js and r3.js load after this file: route once everything is loaded. */
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',route);else setTimeout(route,0);
 })();

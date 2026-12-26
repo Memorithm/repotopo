@@ -1,9 +1,9 @@
-"""Fenêtre web locale : saisir un dépôt GitHub, suivre l'analyse, rouvrir les
-analyses passées, comparer deux révisions.
+"""Local web window: enter a GitHub repository, follow the analysis, reopen
+past analyses, compare two revisions.
 
-Écoute seulement sur 127.0.0.1. Les requêtes qui modifient (POST) exigent
-l'en-tête `X-Repotopo` et une origine locale, pour qu'une page web tierce
-ne puisse pas déclencher d'analyse depuis le navigateur."""
+Listens only on 127.0.0.1. Requests that modify state (POST) require
+the `X-Repotopo` header and a local origin, so that a third-party web page
+cannot trigger an analysis from the browser."""
 
 import http.server
 import json
@@ -15,7 +15,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import engine, fetch
+from . import i18n, engine, fetch
 
 PKG = os.path.dirname(os.path.abspath(__file__))
 MAX_JOBS = 2
@@ -26,7 +26,7 @@ _slots = threading.BoundedSemaphore(MAX_JOBS)
 
 def _job(kind, args):
     jid = secrets.token_hex(6)
-    job = {"id": jid, "kind": kind, "args": args, "state": "en attente", "log": [], "started": time.time(),
+    job = {"id": jid, "kind": kind, "args": args, "state": "queued", "log": [], "started": time.time(),
            "result": None, "error": None}
     with _jobs_lock:
         JOBS[jid] = job
@@ -39,7 +39,7 @@ def _job(kind, args):
 
     def run():
         with _slots:
-            job["state"] = "démarrage"
+            job["state"] = "starting"
             try:
                 if kind == "analyze":
                     report, entry = engine.analyze_repo(args["repo"], weeks=args.get("weeks", 8), progress=say,
@@ -49,16 +49,28 @@ def _job(kind, args):
                     report, out = engine.compare(args["base"], args["head"], progress=say)
                     rid = os.path.relpath(out, os.path.join(fetch.home(), "reports"))
                     job["result"] = {"id": rid, "repo": report["repo"], "score": report["score"]}
-                job["state"] = "terminé"
+                job["state"] = "done"
             except (fetch.FetchError, ValueError, KeyError) as err:
                 job["error"] = str(err)
-                job["state"] = "échec"
-            except Exception as err:  # noqa: BLE001 - l'erreur est montrée dans la fenêtre
+                job["state"] = "failed"
+            except Exception as err:  # noqa: BLE001 - the error is shown in the window
                 job["error"] = f"{type(err).__name__}: {err}"
                 job["log"].append(traceback.format_exc(limit=3))
-                job["state"] = "échec"
+                job["state"] = "failed"
     threading.Thread(target=run, daemon=True).start()
     return job
+
+
+
+def shell_page():
+    """The web window, with the message catalogs and i18n.js inlined."""
+    site = os.path.join(PKG, "site")
+    with open(os.path.join(site, "shell.html"), encoding="utf-8") as handle:
+        page = handle.read()
+    with open(os.path.join(site, "i18n.js"), encoding="utf-8") as handle:
+        script = handle.read()
+    cats = json.dumps(i18n.catalogs(), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return page.replace("<!--I18N-->", f"<script>window.TOPO_I18N={cats};</script>\n<script>\n{script}\n</script>")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -84,17 +96,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         if not self._local_host():
-            return self._send(403, {"error": "hôte refusé"})
+            return self._send(403, {"error": "host refused"})
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/index.html"):
-            with open(os.path.join(PKG, "site", "shell.html"), encoding="utf-8") as handle:
-                return self._send(200, handle.read(), "text/html; charset=utf-8")
+            return self._send(200, shell_page(), "text/html; charset=utf-8")
         if path == "/api/reports":
             return self._send(200, engine.list_reports())
         m = re.fullmatch(r"/api/jobs/([0-9a-f]{12})", path)
         if m:
             job = JOBS.get(m.group(1))
-            return self._send(200, {k: job[k] for k in ("id", "state", "log", "result", "error")}) if job else self._send(404, {"error": "inconnu"})
+            return self._send(200, {k: job[k] for k in ("id", "state", "log", "result", "error")}) if job else self._send(404, {"error": "unknown"})
         if path == "/api/jobs":
             return self._send(200, [{k: j[k] for k in ("id", "kind", "args", "state", "error")} for j in JOBS.values()])
         m = re.fullmatch(r"/r/([a-z0-9._-]+__[a-z0-9._-]+/[0-9a-f]{12}(?:-vs-[0-9a-f]{7})?)/(index\.html|report\.json|prompt\.md|report\.md)", path)
@@ -108,10 +119,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         if not self._local_host() or self.headers.get("X-Repotopo") != "1":
-            return self._send(403, {"error": "requête refusée"})
+            return self._send(403, {"error": "request refused"})
         origin = self.headers.get("Origin")
         if origin and urllib.parse.urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
-            return self._send(403, {"error": "origine refusée"})
+            return self._send(403, {"error": "origin refused"})
         try:
             length = min(int(self.headers.get("Content-Length") or 0), 10_000)
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -136,7 +147,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def serve(port=8765):
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"repotopo : http://127.0.0.1:{port}/  (Ctrl+C pour arrêter)", flush=True)
+    print(f"repotopo: http://127.0.0.1:{port}/  (Ctrl+C to stop)", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

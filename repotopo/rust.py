@@ -1,10 +1,10 @@
-"""Lecture statique d'un workspace Rust (crates, modules, cibles, workflows).
+"""Static reading of a Rust workspace (crates, modules, targets, workflows).
 
-Produit un dictionnaire « brut » : crates, modules de bibliothèque et leurs
-`use`, cibles cargo (bins, exemples, tests, benchs), workflows et scripts qui
-les lancent, filtres `cargo test`, drapeaux de ligne de commande et noms de
-fonctions. Aucune dépendance hors bibliothèque standard ; seul `cargo metadata`
-n'est exécuté : les manifestes sont lus par `cargo_lite`.
+Produces a "raw" dictionary: crates, library modules and their
+`use` items, cargo targets (bins, examples, tests, benches), workflows and scripts that
+launch them, `cargo test` filters, command-line flags and names of
+functions. No dependency outside the standard library; only `cargo metadata`
+is run: the manifests are read by `cargo_lite`.
 """
 
 import collections
@@ -22,8 +22,8 @@ def rd(path):
 
 
 def strip_tests(text):
-    """Retire le bloc `#[cfg(test)] mod x {` et tout ce qui suit (heuristique
-    usuelle du dépôt : le module de tests est en fin de fichier)."""
+    """Remove the `#[cfg(test)] mod x {` block and everything after it (heuristic
+    usual for this repository: the test module is at the end of the file)."""
     match = re.search(r"^\s*#\[cfg\(test\)\]\s*\n\s*(pub\s+)?mod\s+\w+\s*\{", text, re.M)
     return text[: match.start()] if match else text
 
@@ -33,9 +33,9 @@ RAW_STR = re.compile(r'b?r(#*)"')
 
 
 def strip_comments(text):
-    """Retire commentaires (imbriqués), chaînes et caractères littéraux, en
-    gardant les sauts de ligne : un chemin cité dans une chaîne ou un
-    commentaire n'est pas un usage."""
+    """Remove comments (nested), string and char literals, while
+    keeping line breaks: a path cited in a string or a
+    comment is not a use."""
     out, i, n = [], 0, len(text)
     while i < n:
         c = text[i]
@@ -86,8 +86,8 @@ def loc(text):
 
 
 def refs(text, prefix):
-    """Noms atteints par `prefix::nom` ou `prefix::{a, b::{..}, c}` (arbres
-    imbriqués). Renvoie un Counter nom -> occurrences."""
+    """Names reached by `prefix::name` or `prefix::{a, b::{..}, c}` (nested
+    trees). Returns a Counter name -> occurrences."""
     out = collections.Counter()
     for match in re.finditer(prefix + r"\s*::\s*(\w+)", text):
         out[match.group(1)] += 1
@@ -123,7 +123,7 @@ def rs_files(directory):
 
 
 def pub_items(text):
-    """Éléments publics de premier niveau (fonctions, types, traits)."""
+    """Top-level public items (functions, types, traits)."""
     items = re.findall(r"^pub\s+(?:const\s+|async\s+|unsafe\s+)*(fn|struct|enum|trait|type)\s+(\w+)", text, re.M)
     return [f"{kind} {name}" for kind, name in items]
 
@@ -138,9 +138,9 @@ PATH_ATTR = re.compile(r"#\[path\s*=\s*\"([^\"]+)\"\]\s*(?:pub(?:\([^)]*\))?\s+)
 
 
 def _target_files(src_path):
-    """Fichiers d'une cible : sa racine et les modules qu'elle déclare
-    (`mod x;`), récursivement. Les autres fichiers du dossier (bibliothèque,
-    autres binaires) n'en font pas partie."""
+    """Files of a target: its root and the modules it declares
+    (`mod x;`), recursively. The other files of the folder (library,
+    other binaries) are not part of it."""
     seen, stack = [], [src_path]
     while stack:
         path = stack.pop()
@@ -149,11 +149,11 @@ def _target_files(src_path):
         seen.append(path)
         text = strip_comments(rd(path))
         name = os.path.basename(path)
-        # Dossier des sous-modules : celui du fichier pour main.rs, lib.rs et
-        # mod.rs ; sinon le dossier frère `nom/`.
+        # Submodule folder: the file's own folder for main.rs, lib.rs and
+        # mod.rs; otherwise the sibling `name/` folder.
         sub = os.path.dirname(path) if name in ("main.rs", "lib.rs", "mod.rs") or path == src_path else path[:-3]
         if path == src_path and name not in ("main.rs", "lib.rs", "mod.rs"):
-            # bin `src/bin/outil.rs` : ses modules vivent dans `src/bin/outil/`.
+            # bin `src/bin/outil.rs`: its modules live in `src/bin/outil/`.
             sub = path[:-3]
         explicit = {m: os.path.normpath(os.path.join(os.path.dirname(path), p)) for p, m in PATH_ATTR.findall(text)}
         for mod in MOD_DECL.findall(text):
@@ -168,8 +168,8 @@ def _target_files(src_path):
 
 
 def launched(text, launch_re, target_names, any_dir=False):
-    """Cibles lancées par un texte : `--bin x`, `--example x`, `--test x`,
-    ou un chemin `release/x` (`/x` pour les scripts)."""
+    """Targets launched by a text: `--bin x`, `--example x`, `--test x`,
+    or a path `release/x` (`/x` for scripts)."""
     flag_re, dir_re, slash_re = launch_re
     hits = set()
     for m in flag_re.finditer(text):
@@ -183,8 +183,8 @@ def launched(text, launch_re, target_names, any_dir=False):
 
 
 def cargo_commands(text, packages=None):
-    """Commandes cargo logiques (lignes jointes sur `\\`) qui visent ce
-    dépôt : on écarte `--manifest-path` et les paquets hors du workspace."""
+    """Logical cargo commands (lines joined on `\\`) that target this
+    repository: `--manifest-path` is excluded, as are packages outside the workspace."""
     packages_known = packages
     out, buf, start = [], "", 0
     for line_no, line in enumerate(text.splitlines(), 1):
@@ -241,7 +241,7 @@ def extract(root, metadata=None):
                 mod = match.group(2)
                 before = lib_text[max(0, match.start() - 200): match.start()].rstrip().splitlines()[-1:] or [""]
                 if "cfg(test" in match.group(0) or "cfg(test" in before[0]:
-                    continue  # module de tests unitaires, pas du code de bibliothèque
+                    continue  # unit test module, not library code
                 files = []
                 single = os.path.join(src_dir, mod + ".rs")
                 folder = os.path.join(src_dir, mod)
@@ -271,8 +271,8 @@ def extract(root, metadata=None):
                 mod["uses"] = {u: n for u, n in mod["uses"].items() if u in names}
             for mod_name, mod in mods.items():
                 mod["uses"].pop(mod_name, None)
-        # Une dépendance normale utilisée seulement par tests/ ou examples/
-        # devrait être une dev-dependency : on ne lit que src/.
+        # A normal dependency used only by tests/ or examples/
+        # should be a dev-dependency: only src/ is read.
         crate_text = "".join(strip_comments(rd(f)) for f in rs_files(os.path.join(cdir, "src")))
         all_text = "".join(strip_comments(rd(f)) for f in rs_files(cdir))
         crates[name] = {
@@ -318,7 +318,7 @@ def extract(root, metadata=None):
                 uses[crate] = sorted(hit)
         tgt["uses"] = uses
 
-    # Usages entre crates depuis les modules de bibliothèque.
+    # Cross-crate uses from library modules.
     for name, crate in crates.items():
         if name not in lib_dirs:
             continue
@@ -333,7 +333,7 @@ def extract(root, metadata=None):
                 if hit:
                     mod.setdefault("xuses", {})[other] = hit
 
-    # Noms de tests par crate (pour vérifier les filtres `cargo test`).
+    # Test names per crate (to check `cargo test` filters).
     test_names = {}
     for name, crate in crates.items():
         cands = set()
@@ -357,7 +357,7 @@ def extract(root, metadata=None):
                 cands.add(modpath)
         test_names[name] = sorted(cands)
 
-    # Workflows : cibles lancées, paquets, filtres de tests, références cassées.
+    # Workflows: launched targets, packages, test filters, broken references.
     workflows = {}
     wdir = os.path.join(root, ".github", "workflows")
     target_names = collections.defaultdict(set)
@@ -470,8 +470,8 @@ def extract(root, metadata=None):
 
 
 def scan_external(repos, targets):
-    """Cherche dans d'autres dépôts les lancements des
-    bins et exemples du dépôt analysé. `repos` : {nom: chemin}."""
+    """Search other repositories for launches of the
+    bins and examples of the analyzed repository. `repos`: {name: path}."""
     hits = collections.defaultdict(set)
     commits = {}
     kinds = collections.defaultdict(set)

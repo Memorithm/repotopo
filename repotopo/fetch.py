@@ -1,7 +1,7 @@
-"""Récupération d'un dépôt GitHub dans un cache local, sans rien exécuter du
-dépôt : clone nu (pas de copie de travail, pas de hooks, pas de sous-modules),
-jeton optionnel passé par l'environnement de git (jamais dans l'URL, jamais
-sur la ligne de commande, jamais écrit sur disque)."""
+"""Fetch a GitHub repository into a local cache, without running anything from the
+repository: bare clone (no working copy, no hooks, no submodules),
+optional token passed through git's environment (never in the URL, never
+on the command line, never written to disk)."""
 
 import base64
 import datetime
@@ -29,7 +29,7 @@ def home():
 
 
 def parse_spec(spec):
-    """`owner/repo`, `owner/repo@ref` ou une URL https://github.com/owner/repo[/tree/ref]."""
+    """`owner/repo`, `owner/repo@ref` or a URL https://github.com/owner/repo[/tree/ref]."""
     spec = (spec or "").strip()
     ref = None
     m = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+?)(?:\.git)?(?:/tree/([^\s#?]+))?/?$", spec)
@@ -40,13 +40,13 @@ def parse_spec(spec):
             spec, ref = spec.rsplit("@", 1)
         parts = spec.split("/")
         if len(parts) != 2:
-            raise FetchError("indiquer un dépôt sous la forme owner/repo ou une URL github.com")
+            raise FetchError("give a repository as owner/repo or a github.com URL")
         owner, name = parts
         name = name.removesuffix(".git")
     if not OWNER_RE.match(owner) or not NAME_RE.match(name) or name in (".", ".."):
-        raise FetchError(f"nom de dépôt invalide : {owner}/{name}")
+        raise FetchError(f"invalid repository name: {owner}/{name}")
     if ref is not None and (not REF_RE.match(ref) or ref.startswith("-") or ".." in ref):
-        raise FetchError(f"référence invalide : {ref}")
+        raise FetchError(f"invalid reference: {ref}")
     return owner, name, ref
 
 
@@ -70,14 +70,14 @@ def _run(args, cwd=None, token=None):
     try:
         out = subprocess.run(["git", *args], cwd=cwd, env=_env(token), capture_output=True, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired as err:
-        raise FetchError("délai dépassé pendant la récupération") from err
+        raise FetchError("timed out while fetching") from err
     if out.returncode != 0:
         msg = (out.stderr or "").strip().splitlines()
         hint = msg[-1] if msg else "erreur git"
         if token:
             hint = hint.replace(token, "***")
         if "not found" in hint.lower() or "could not read" in hint.lower() or "authentication" in hint.lower():
-            hint += " (dépôt privé ? définir GITHUB_TOKEN dans l'environnement du serveur)"
+            hint += " (private repository? set GITHUB_TOKEN in the server environment)"
         raise FetchError(hint)
     return out.stdout
 
@@ -88,9 +88,9 @@ def _lock(key):
 
 
 def fetch(spec, history_days=120, token=None, progress=None):
-    """Met à jour le clone nu du cache et renvoie (chemin, owner, repo, sha).
+    """Update the bare clone in the cache and return (path, owner, repo, sha).
 
-    L'historique est limité à `history_days` jours (au moins 50 commits)."""
+    History is limited to `history_days` days (at least 50 commits)."""
     owner, name, ref = parse_spec(spec)
     token = token if token is not None else (os.environ.get("REPOTOPO_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN"))
     key = f"{owner.lower()}__{name.lower()}"
@@ -101,7 +101,7 @@ def fetch(spec, history_days=120, token=None, progress=None):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if not os.path.isdir(path):
             if progress:
-                progress(f"clonage de {owner}/{name}")
+                progress(f"cloning {owner}/{name}")
             tmp = path + ".partial"
             shutil.rmtree(tmp, ignore_errors=True)
             try:
@@ -112,12 +112,12 @@ def fetch(spec, history_days=120, token=None, progress=None):
                 raise
             os.replace(tmp, path)
         elif progress:
-            progress(f"mise à jour de {owner}/{name}")
+            progress(f"updating {owner}/{name}")
         want = ref or "HEAD"
         try:
             _run(["fetch", "-q", "--no-tags", f"--shallow-since={since}", "origin", want], cwd=path, token=token)
         except FetchError as err:
-            # Dépôt inactif depuis `history_days` : on prend les 50 derniers commits.
+            # Repository inactive for `history_days`: take the last 50 commits.
             try:
                 _run(["fetch", "-q", "--no-tags", "--depth=50", "origin", want], cwd=path, token=token)
             except FetchError:

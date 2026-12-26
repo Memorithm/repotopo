@@ -1,6 +1,6 @@
-"""Équivalent minimal de `cargo metadata --no-deps`, lu directement dans les
-Cargo.toml (tomllib). Aucun outil du dépôt analysé n'est exécuté : pas de
-cargo, pas de build.rs, pas de réseau."""
+"""Minimal equivalent of `cargo metadata --no-deps`, read directly from the
+Cargo.toml (tomllib). No tool from the analyzed repository is run: no
+cargo, no build.rs, no network."""
 
 import glob
 import os

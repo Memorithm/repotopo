@@ -1,21 +1,14 @@
-"""Graphe des modules, statut d'atteignabilité de chaque module, cycles et
-indicateurs, à partir du dictionnaire brut d'`extract.py`."""
+"""Module graph, reachability status of each module, cycles and
+indicators, computed from the raw dictionary of `extract.py`."""
 
 import collections
 import os
 import re
 
+from .i18n import t
+
 STATUS_ORDER = ["produit", "workflow", "bin_hors_ci", "api", "test_ci", "test_seul", "lib_seul", "orphelin"]
-STATUS_LABEL = {
-    "produit": "atteint par un point d'entrée produit",
-    "workflow": "atteint par un exécutable lancé en CI ou par un lanceur externe",
-    "bin_hors_ci": "atteint par un exécutable jamais lancé",
-    "api": "exposé par l'API publique d'une bibliothèque (consommateurs hors dépôt possibles)",
-    "test_ci": "atteint seulement par des tests lancés en CI",
-    "test_seul": "atteint seulement par des tests",
-    "lib_seul": "utilisé seulement par d'autres modules non atteints",
-    "orphelin": "aucun consommateur",
-}
+STATUS_LABEL = {k: t(f"status.{k}") for k in STATUS_ORDER}
 
 
 def _filter_matches(filt, names):
@@ -103,7 +96,7 @@ def analyze(raw, external, config):
         for sp in wf["scripts"]:
             for hit in scripts.get(sp, []):
                 wf_tgt[hit].add(fname)
-    # Appels de workflows réutilisables : la cible appelée hérite.
+    # Reusable workflow calls: the called target inherits.
     nodes = {}
     edges = {}
     for cname, crate in crates.items():
@@ -168,9 +161,9 @@ def analyze(raw, external, config):
         + [m for t in tnodes if t["wf"] and t["kind"] in ("test", "bench") for m in t["uses"]]
     )
     binany = closure(m for t in tnodes if t["kind"] in ("bin", "example") for m in t["uses"])
-    # Dépôt de bibliothèque : un module public d'une crate/paquet avec
-    # bibliothèque peut être utilisé hors du dépôt. Un profil « application »
-    # désactive cette règle (tout doit être atteint depuis le dépôt).
+    # Library repository: a public module of a crate/package with
+    # a library can be used outside the repository. An "application" profile
+    # turns this rule off (everything must be reached from the repository).
     libs = {c for c, crate in crates.items() if crate.get("lib")}
     api = set() if config.get("application") else closure(
         nid for nid, n in nodes.items() if (n["pub"] or n["reexp"]) and n["crate"] in libs)
@@ -277,7 +270,7 @@ def metrics(data, issues):
 
 
 def file_to_node(data):
-    """Index chemin de fichier -> identifiant de module ou de cible."""
+    """Index from file path -> module or target identifier."""
     idx = {}
     for t in data["targets"]:
         for f in t["files"]:

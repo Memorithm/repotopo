@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>repotopo — analyse de dépôts</title>
+<title>repotopo</title>
 <style>
 :root{color-scheme:dark;--bg:#1a0f1f;--bg2:#241629;--bg3:#160d1a;--line:#3a2840;--ink:#f6eff8;--mute:#bfaec8;--rose:#ff8fa3;--ok:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
 *{box-sizing:border-box;min-width:0}
@@ -43,6 +43,7 @@ iframe{width:100%;height:92vh;border:1px solid var(--line);border-radius:12px;ba
 details{margin:6px 0 24px}summary{cursor:pointer;color:#9ccfff}
 .cmp{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cmp input{flex:1 1 260px}
 footer{color:var(--mute);font-size:13px;margin:20px 0 40px}
+.lang{position:absolute;right:20px;top:16px;min-height:38px;font-size:14px;z-index:2}
 </style>
 </head>
 <body>
@@ -52,28 +53,36 @@ footer{color:var(--mute);font-size:13px;margin:20px 0 40px}
   <g class="b"><circle cx="260" cy="260" r="130" fill="none" stroke="#3a2840"/><circle cx="390" cy="260" r="6" fill="#e24d8b"/><circle cx="260" cy="390" r="5" fill="#d28e05"/><circle class="p" cx="130" cy="260" r="6" fill="#e76624"/><line x1="390" y1="260" x2="130" y2="260" stroke="#7ee08f" stroke-dasharray="4 5"/></g>
   <circle cx="260" cy="260" r="10" fill="#ff8fa3"/>
  </svg>
+ <select id="langSel" class="lang"></select>
  <div class="in">
-  <h1>Voir la <b>structure réelle</b> d'un dépôt GitHub</h1>
-  <p class="sub">Indiquez un dépôt : repotopo le récupère, reconstruit le graphe de ses modules (Rust, Python, JavaScript/TypeScript, Go), repère ce qui n'est relié à rien, propose des liaisons et rédige un prompt de correction. Tout reste sur cette machine.</p>
+  <h1 id="title"></h1>
+  <p class="sub" data-i18n="ui.shell.sub"></p>
   <form id="f">
-   <input id="repo" name="repo" placeholder="owner/repo, owner/repo@branche ou https://github.com/owner/repo" aria-label="Dépôt GitHub" autocomplete="off" required>
-   <select id="weeks" aria-label="Historique"><option value="0">Sans historique</option><option value="4">4 semaines</option><option value="8" selected>8 semaines</option><option value="12">12 semaines</option><option value="26">26 semaines</option></select>
-   <label class="k"><input type="checkbox" id="force" style="min-height:0"> recalculer</label>
-   <button class="primary" id="go">Analyser</button>
+   <input id="repo" name="repo" data-i18n-ph="ui.shell.repo_ph" data-i18n-aria="ui.shell.repo" autocomplete="off" required>
+   <select id="weeks" data-i18n-aria="ui.shell.history"></select>
+   <label class="k"><input type="checkbox" id="force" style="min-height:0"> <span data-i18n="ui.shell.force"></span></label>
+   <button class="primary" id="go" data-i18n="ui.shell.analyze"></button>
   </form>
  </div>
 </div>
 <main class="in">
  <div class="jobs" id="jobs" aria-live="polite"></div>
- <details><summary>Comparer deux révisions (branche ou PR avant fusion)</summary>
-  <form id="fc" class="cmp"><input id="cbase" placeholder="owner/repo@main" aria-label="Révision de base" required><input id="chead" placeholder="owner/repo@ma-branche ou owner/repo@pull/123/head" aria-label="Révision à comparer" required><button>Comparer</button></form>
+ <details><summary data-i18n="ui.shell.compare_title"></summary>
+  <form id="fc" class="cmp"><input id="cbase" placeholder="owner/repo@main" data-i18n-aria="ui.shell.base" required><input id="chead" data-i18n-ph="ui.shell.head_ph" data-i18n-aria="ui.shell.head" required><button data-i18n="ui.shell.compare"></button></form>
  </details>
- <h2>Analyses</h2>
- <div class="cards" id="cards"><p class="k">Aucune analyse pour l'instant.</p></div>
- <iframe id="view" title="Rapport" hidden></iframe>
- <footer>repotopo — serveur local sur 127.0.0.1. Dépôts privés : définir <code>GITHUB_TOKEN</code> dans l'environnement avant de lancer <code>python3 -m repotopo serve</code>.</footer>
+ <h2 data-i18n="ui.shell.analyses"></h2>
+ <div class="cards" id="cards"><p class="k" data-i18n="ui.shell.none"></p></div>
+ <iframe id="view" data-i18n-title="ui.shell.report" hidden></iframe>
+ <footer id="foot"></footer>
 </main>
+<!--I18N-->
 <script>
+const {L,applyStatic,picker}=window.I18N;
+applyStatic();picker(document.getElementById('langSel'));
+document.getElementById('title').innerHTML=L('ui.shell.title',{b:'<b>'+L('ui.shell.title_b')+'</b>'});
+document.getElementById('weeks').innerHTML=[0,4,8,12,26].map(w=>`<option value="${w}"${w===8?' selected':''}>${w?L('ui.shell.weeks',{n:w}):L('ui.shell.no_history')}</option>`).join('');
+document.getElementById('foot').innerHTML=L('ui.shell.foot',{token:'<code>GITHUB_TOKEN</code>',cmd:'<code>python3 -m repotopo serve</code>'});
+const STATE={queued:'ui.job.queued',starting:'ui.job.starting',done:'ui.job.done',failed:'ui.job.failed'};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const H={'Content-Type':'application/json','X-Repotopo':'1'};
@@ -88,18 +97,18 @@ async function cards(){
  document.querySelectorAll('.card').forEach(c=>c.onclick=()=>open(c.dataset.id));
 }
 function watch(jid,label){
- const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">en attente</span><span class="bar"><i></i></span>`;$('jobs').prepend(el);
- const tick=async()=>{const j=await (await fetch('/api/jobs/'+jid)).json();el.querySelector('.k').textContent=j.error||j.state;
-  if(j.state==='terminé'){el.remove();await cards();if(j.result)open(j.result.id);return;}
-  if(j.state==='échec'){el.classList.add('err');el.querySelector('.bar').remove();return;}
+ const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">${esc(L('ui.job.queued'))}</span><span class="bar"><i></i></span>`;$('jobs').prepend(el);
+ const tick=async()=>{const j=await (await fetch('/api/jobs/'+jid)).json();el.querySelector('.k').textContent=j.error||(STATE[j.state]?L(STATE[j.state]):j.state);
+  if(j.state==='done'){el.remove();await cards();if(j.result)open(j.result.id);return;}
+  if(j.state==='failed'){el.classList.add('err');el.querySelector('.bar').remove();return;}
   setTimeout(tick,1200);};
  tick();
 }
 $('f').onsubmit=async e=>{e.preventDefault();const repo=$('repo').value.trim();if(!repo)return;$('go').disabled=true;
  try{const j=await post('/api/analyze',{repo,weeks:+$('weeks').value,force:$('force').checked});watch(j.job,repo);}catch(err){alert(err.message);}finally{$('go').disabled=false;}};
-$('fc').onsubmit=async e=>{e.preventDefault();try{const j=await post('/api/compare',{base:$('cbase').value.trim(),head:$('chead').value.trim()});watch(j.job,'Comparaison '+$('chead').value.trim());}catch(err){alert(err.message);}};
+$('fc').onsubmit=async e=>{e.preventDefault();try{const j=await post('/api/compare',{base:$('cbase').value.trim(),head:$('chead').value.trim()});watch(j.job,L('ui.shell.comparing',{head:$('chead').value.trim()}));}catch(err){alert(err.message);}};
 cards();
-fetch('/api/jobs').then(r=>r.json()).then(js=>js.filter(j=>!['terminé','échec'].includes(j.state)).forEach(j=>watch(j.id,j.args.repo||j.args.head)));
+fetch('/api/jobs').then(r=>r.json()).then(js=>js.filter(j=>!['done','failed'].includes(j.state)).forEach(j=>watch(j.id,j.args.repo||j.args.head)));
 </script>
 </body>
 </html>

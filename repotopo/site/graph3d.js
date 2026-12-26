@@ -1,8 +1,8 @@
-/* Structure 3D animée (3d-force-graph) : modules, exécutables, imports,
-   cycles et liaisons proposées. Données : window.TOPO.graph. */
+/* Animated 3D structure (3d-force-graph): modules, executables, imports,
+   cycles and proposed links. Data: window.TOPO.graph. */
 (function(){
 const T=window.TOPO,U=window.TOPO_UI;
-const {$,esc,fr,md,css,ghA,ST,SEV,sevTag}=U;
+const {$,esc,fr,md,css,ghA,ST,SEV,sevTag,L}=U;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let deg={},fitted=false,G=null,data=null,byId={},hoverSet=null,selected=null,colorBy='status',rotating=!reduce,flowing=!reduce,showBins=true,showTests=false;
 const off={};
@@ -44,7 +44,7 @@ function linkColor(l){
 }
 function label(n){
  const st=(ST[n.status]||[n.status])[0];const iss=(issuesBy[n.id]||[]).length;
- return `<div style="font:13px Inter,system-ui,sans-serif;background:#0e0711;border:1px solid #3a2840;border-radius:8px;padding:6px 9px;color:#f6eff8"><b>${esc(n.label)}</b> <span style="color:#bfaec8">${esc(n.kind)} · ${esc(n.crate)}</span><br>${esc(st)} · ${fr(n.loc||0)} lignes${iss?` · ${iss} problème${iss>1?'s':''}`:''}${n.facade?' · façade':''}</div>`;
+ return `<div style="font:13px Inter,system-ui,sans-serif;background:#0e0711;border:1px solid #3a2840;border-radius:8px;padding:6px 9px;color:#f6eff8"><b>${esc(n.label)}</b> <span style="color:#bfaec8">${esc(n.kind)} · ${esc(n.crate)}</span><br>${esc(st)} · ${L('ui.lines_n',{n:fr(n.loc||0),c:n.loc||0})}${iss?` · ${L('ui.issues_n',{n:iss})}`:''}${n.facade?' · '+L('ui.facade'):''}</div>`;
 }
 function neighbours(id){
  const s=new Set([id]);data.links.forEach(l=>{const a=l.source.id||l.source,b=l.target.id||l.target;if(a===id)s.add(b);if(b===id)s.add(a);});return s;
@@ -52,17 +52,17 @@ function neighbours(id){
 function refresh(){if(G)G.nodeColor(G.nodeColor()).linkColor(G.linkColor());}
 function info(n){
  const el=$('g3info');
- if(!n){el.innerHTML=`<h3>Lire la structure</h3><p>Chaque sphère est un module (taille selon ses lignes) ou un exécutable ; la couleur dit ce qui l'atteint vraiment. Les particules suivent le sens des imports. En <span style="color:#7ee08f">vert</span>, les liaisons proposées (hypothèses à vérifier) ; en <span style="color:#ff4d6d">rouge</span>, les cycles. Les sphères qui battent portent un problème critique ou élevé.</p><p class="k">Glisser pour tourner, molette pour zoomer, clic pour la fiche.</p>`;return;}
+ if(!n){el.innerHTML=`<h3>${L('ui.g3.read')}</h3><p>${L('ui.g3.read_p',{green:`<span style="color:#7ee08f">${L('ui.g3.green')}</span>`,red:`<span style="color:#ff4d6d">${L('ui.g3.red')}</span>`})}</p><p class="k">${L('ui.g3.help')}</p>`;return;}
  const r=n.ref,iss=issuesBy[n.id]||[];
  const ins=n.kind==='module'?[...new Set((r.in_lib||[]).concat(r.in_x||[],r.in_bin||[],r.in_ex||[]))]:[];
  const outs=n.kind==='module'?T.graph.edges.filter(e=>e[0]===n.id).map(e=>e[1]):r.uses||[];
  el.innerHTML=`<h3>${esc(n.label)}</h3><p class="k">${esc(n.kind)} · ${esc(n.crate)}</p>
- <p><span class="tag" style="background:${stColor(n.status)}">${esc((ST[n.status]||[n.status])[0])}</span>${n.facade?' <span class="tag" style="background:#bfaec8">façade</span>':''}</p>
- <p>${ghA(r.path)} · ${fr(r.loc||0)} lignes${recent[n.id]?` · modifié ${recent[n.id]} fois en ${T.activity.days} j`:''}</p>
- ${iss.length?`<p class="k">Problèmes</p><ul>${iss.map(i=>`<li>${sevTag(i.severity)} ${md(i.title)}</li>`).join('')}</ul>`:''}
- ${iss.some(i=>i.links.length)?`<p class="k">Liaisons proposées (hypothèses)</p><ul>${iss.flatMap(i=>i.links).map(l=>`<li>${md(l.label)} — ${esc(l.reasons.join(' ; '))}<br><code>${esc(l.code)}</code></li>`).join('')}</ul>`:''}
- ${ins.length?`<p class="k">Utilisé par (${ins.length})</p><ul>${ins.slice(0,12).map(x=>`<li><a href="#" data-go="${esc(x)}">${esc(x)}</a></li>`).join('')}</ul>`:''}
- ${outs.length?`<p class="k">Utilise (${outs.length})</p><ul>${outs.slice(0,12).map(x=>`<li><a href="#" data-go="${esc(x)}">${esc(x)}</a></li>`).join('')}</ul>`:''}`;
+ <p><span class="tag" style="background:${stColor(n.status)}">${esc((ST[n.status]||[n.status])[0])}</span>${n.facade?` <span class="tag" style="background:#bfaec8">${L('ui.facade')}</span>`:''}</p>
+ <p>${ghA(r.path)} · ${L('ui.lines_n',{n:fr(r.loc||0),c:r.loc||0})}${recent[n.id]?` · ${L('ui.g3.changed',{n:recent[n.id],days:T.activity.days})}`:''}</p>
+ ${iss.length?`<p class="k">${L('ui.layer.issues')}</p><ul>${iss.map(i=>`<li>${sevTag(i.severity)} ${md(i.title)}</li>`).join('')}</ul>`:''}
+ ${iss.some(i=>i.links.length)?`<p class="k">${L('ui.g3.links')}</p><ul>${iss.flatMap(i=>i.links).map(l=>`<li>${md(l.label)} — ${esc(l.reasons.join(' ; '))}<br><code>${esc(l.code)}</code></li>`).join('')}</ul>`:''}
+ ${ins.length?`<p class="k">${L('ui.used_by',{n:ins.length})}</p><ul>${ins.slice(0,12).map(x=>`<li><a href="#" data-go="${esc(x)}">${esc(x)}</a></li>`).join('')}</ul>`:''}
+ ${outs.length?`<p class="k">${L('ui.uses',{n:outs.length})}</p><ul>${outs.slice(0,12).map(x=>`<li><a href="#" data-go="${esc(x)}">${esc(x)}</a></li>`).join('')}</ul>`:''}`;
  el.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();focus(a.dataset.go);});
 }
 function focus(id){
@@ -71,8 +71,8 @@ function focus(id){
  setRotate(false);angleSet=false;G.cameraPosition({x:(n.x||0)*r,y:(n.y||0)*r,z:(n.z||0)*r},n,1200);
 }
 function fit(ms){
- /* Cadre le cœur du graphe (92 % des sphères les plus proches du centre),
-    sans se laisser écarter par les satellites isolés. */
+ /* Frame the core of the graph (the 92 % of spheres closest to the centre),
+    without being pulled away by isolated satellites. */
  const pts=data.nodes.filter(core).filter(n=>n.x!=null);if(pts.length<3){G.zoomToFit(ms,20);return;}
  const med=k=>{const v=pts.map(n=>n[k]).sort((a,b)=>a-b);return v[v.length>>1];};
  const c={x:med('x'),y:med('y'),z:med('z')};
@@ -96,13 +96,13 @@ function legend(){
  const counts={};T.graph.nodes.forEach(n=>counts[n.status]=(counts[n.status]||0)+1);
  $('g3chips').innerHTML=colorBy==='status'
   ?Object.keys(ST).filter(s=>counts[s]).map(s=>`<button class="chip" data-s="${s}" aria-pressed="${!off[s]}"><i style="background:${stColor(s)}"></i>${esc(ST[s][0])} (${counts[s]})</button>`).join('')
-  :pkgs.slice(0,PKG.length).map(c=>`<span class="chip"><i style="background:${pkgColor(c)}"></i>${esc(c)}</span>`).join('')+(pkgs.length>PKG.length?`<span class="chip"><i style="background:#8f7aa8"></i>autres (${pkgs.length-PKG.length})</span>`:'');
+  :pkgs.slice(0,PKG.length).map(c=>`<span class="chip"><i style="background:${pkgColor(c)}"></i>${esc(c)}</span>`).join('')+(pkgs.length>PKG.length?`<span class="chip"><i style="background:#8f7aa8"></i>${L('ui.others_n',{n:pkgs.length-PKG.length})}</span>`:'');
  $('g3chips').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{off[b.dataset.s]=!off[b.dataset.s];reload();legend();});
 }
-function reload(){data=build();G.graphData(data);$('g3count').textContent=`${fr(data.nodes.length)} sphères · ${fr(data.links.length)} liens`;}
+function reload(){data=build();G.graphData(data);$('g3count').textContent=L('ui.g3.count',{n:fr(data.nodes.length),links:fr(data.links.length)});}
 window.initStructure=function(){
  const host=$('g3d');
- if(typeof ForceGraph3D!=='function'){host.innerHTML='<p class="k" style="padding:20px">WebGL indisponible : utilisez la vue « Graphe du code ».</p>';return;}
+ if(typeof ForceGraph3D!=='function'){host.innerHTML=`<p class="k" style="padding:20px">${L('ui.g3.nowebgl')}</p>`;return;}
  data=build();
  try{
  G=ForceGraph3D({controlType:'orbit'})(host)
@@ -123,15 +123,15 @@ window.initStructure=function(){
   .onBackgroundClick(()=>{selected=null;hoverSet=null;refresh();info(null);})
   .cooldownTicks(reduce?60:300).warmupTicks(reduce?120:20)
   .onEngineStop(()=>{if(!fitted){fitted=true;fitUntil=performance.now()+1500;fit(reduce?0:1200);}});
- }catch(e){host.innerHTML='<p class="k" style="padding:20px">WebGL indisponible : utilisez la vue « Graphe du code ».</p>';G=null;return;}
+ }catch(e){host.innerHTML=`<p class="k" style="padding:20px">${L('ui.g3.nowebgl')}</p>`;G=null;return;}
  G.d3Force('charge').strength(-40).distanceMax(260);
  G.cameraPosition({z:Math.max(500,Math.sqrt(data.nodes.length)*40)});
  addEventListener('resize',()=>G.width(host.clientWidth).height(host.clientHeight));
- info(null);legend();$('g3count').textContent=`${fr(data.nodes.length)} sphères · ${fr(data.links.length)} liens`;
+ info(null);legend();$('g3color').textContent=L('ui.g3.color_status');$('g3count').textContent=L('ui.g3.count',{n:fr(data.nodes.length),links:fr(data.links.length)});
  $('g3rot').setAttribute('aria-pressed',rotating);$('g3flow').setAttribute('aria-pressed',flowing);
  $('g3rot').onclick=()=>setRotate(!rotating);
  $('g3flow').onclick=()=>{flowing=!flowing;$('g3flow').setAttribute('aria-pressed',flowing);G.linkDirectionalParticles(G.linkDirectionalParticles());};
- $('g3color').onclick=()=>{colorBy=colorBy==='status'?'crate':'status';$('g3color').textContent=colorBy==='status'?'Couleur : statut':'Couleur : paquet';refresh();legend();};
+ $('g3color').onclick=()=>{colorBy=colorBy==='status'?'crate':'status';$('g3color').textContent=L(colorBy==='status'?'ui.g3.color_status':'ui.g3.color_pkg');refresh();legend();};
  $('g3bins').onclick=()=>{showBins=!showBins;$('g3bins').setAttribute('aria-pressed',showBins);reload();};
  $('g3tests').onclick=()=>{showTests=!showTests;$('g3tests').setAttribute('aria-pressed',showTests);reload();};
  $('g3fit').onclick=()=>{selected=null;hoverSet=null;refresh();info(null);fitUntil=performance.now()+1100;fit(900);};

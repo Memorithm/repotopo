@@ -1,6 +1,6 @@
-"""Chaîne complète : récupération, analyse d'une révision exacte, différence
-avec une base, échantillons d'historique, rapport HTML/JSON/Markdown, prompt
-global. Utilisée par la ligne de commande, la fenêtre web et le serveur MCP."""
+"""Full pipeline: fetch, analysis of an exact revision, diff
+against a base, history samples, HTML/JSON/Markdown report, and a
+global prompt. Used by the command line, the web window and the MCP server."""
 
 import datetime
 import json
@@ -8,7 +8,7 @@ import os
 import re
 import threading
 
-from . import analyze, extract, fetch, history, render
+from . import analyze, extract, fetch, history, render, i18n
 from . import issues as issues_mod
 from . import layers as layers_mod
 from . import overlays as overlays_mod
@@ -72,8 +72,8 @@ def pr_number(subject):
 
 
 def health_score(m):
-    """Note 0–100 : part des modules atteints par un vrai point d'entrée (ou
-    par l'API publique), moins des pénalités bornées et rapportées à la taille."""
+    """Score 0–100: share of modules reached from a real entry point (or
+    from the public API), minus bounded penalties relative to repository size."""
     st = m["statuts"]
     total = max(1, m["modules"])
     reached = sum(st.get(s, 0) for s in ("produit", "workflow", "bin_hors_ci", "api"))
@@ -85,7 +85,7 @@ def health_score(m):
 
 
 def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=None):
-    """Analyse la révision exacte `sha` d'un dépôt git (nu ou non)."""
+    """Analyze the exact revision `sha` of a git repository (bare or not)."""
     say = progress or (lambda *_: None)
     history.sweep()
     sha = history.resolve(gitdir, sha)
@@ -94,24 +94,24 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
     head["pr"] = pr_number(head["subject"])
     head["ref"] = ref
     commits = history.log_files(gitdir, sha)
-    say(f"analyse de {head['short']}")
+    say(f"analyzing {head['short']}")
     cur = at_revision(gitdir, sha, external, config, commits, pdir=pdir)
 
     base_rev = base or (commits[1]["sha"] if len(commits) > 1 else None)
     diff = None
     if base_rev:
         try:
-            say(f"comparaison avec {base_rev[:12]}")
+            say(f"comparing with {base_rev[:12]}")
             b = at_revision(gitdir, base_rev, external, config, commits, pdir=pdir)
             info = history.commit_info(gitdir, base_rev)
             diff = {"base": info, **history.issue_diff(b["issues"], cur["issues"]),
                     **history.structure_diff(b["data"], cur["data"]), "base_metrics": b["metrics"]}
-        except Exception as err:  # noqa: BLE001 - une base illisible ne bloque pas le rapport
-            say(f"base illisible : {err}")
+        except Exception as err:  # noqa: BLE001 - an unreadable database does not block the report
+            say(f"base unreadable: {err}")
 
     series = []
     for i, c in enumerate(history.sample_revisions(commits, weeks) if weeks else []):
-        say(f"historique {c['date']} ({i + 1}/{weeks})")
+        say(f"history {c['date']} ({i + 1}/{weeks})")
         try:
             snap = at_revision(gitdir, c["sha"], external, config, commits, full=False)
         except Exception:  # noqa: BLE001
@@ -134,7 +134,9 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
     for point in series:
         point["issues"] = len(point.pop("keys"))
 
-    prompt = issues_mod.global_prompt(head, cur["issues"], diff, cur["layers"], repo, config.get("prompt_rules"))
+    prompts = {lang: issues_mod.global_prompt(head, cur["issues"], diff, cur["layers"], repo, config.get("prompt_rules"), lang)
+               for lang in i18n.LANGS}
+    prompt = prompts[i18n.DEFAULT]
     return {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "repo": repo, "head": head, "metrics": cur["metrics"], "score": health_score(cur["metrics"]),
@@ -144,7 +146,7 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
         "external": {"repos": external.get("repos", {}), "generated_at": external.get("generated_at")},
         "activity": {"since": cur["act"]["since"], "days": cur["act"]["days"], "recent": cur["act"]["recent"]},
         "graph": {k: cur["data"][k] for k in ("nodes", "edges", "targets", "crates", "sccs", "workflows", "research")},
-        "statuses": analyze.STATUS_LABEL, "evidence": issues_mod.EVIDENCE, "prompt": prompt,
+        "statuses": analyze.STATUS_LABEL, "evidence": issues_mod.EVIDENCE, "prompt": prompt, "prompts": prompts,
     }
 
 
@@ -167,7 +169,7 @@ def write_outputs(report, out):
 
 
 def record(report, out):
-    """Ajoute l'analyse à l'index des analyses passées."""
+    """Add the analysis to the index of past analyses."""
     path = os.path.join(fetch.home(), "reports", "index.json")
     entry = {"id": f"{report['repo'].lower().replace('/', '__')}/{report['head']['sha'][:12]}", "repo": report["repo"],
              "sha": report["head"]["sha"], "short": report["head"]["short"], "date": report["head"]["date"],
@@ -205,28 +207,28 @@ def load_report(report_id):
 
 
 def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True):
-    """Récupère `spec` (owner/repo[@ref] ou URL) et l'analyse. Réutilise un
-    rapport existant pour la même révision si `reuse`."""
+    """Fetch `spec` (owner/repo[@ref] or URL) and analyze it. Reuses an
+    existing report for the same revision if `reuse`."""
     say = progress or (lambda *_: None)
     gitdir, owner, name, sha, ref = fetch.fetch(spec, history_days=max(60, weeks * 7 + 30), token=token, progress=say)
     repo = f"{owner}/{name}"
     out = report_dir(repo, sha)
     if reuse and not base and os.path.exists(os.path.join(out, "report.json")):
-        say("rapport déjà calculé pour cette révision")
+        say("report already computed for this revision")
         report = load_report(f"{owner.lower()}__{name.lower()}/{sha[:12]}")
         return report, record(report, out)
     report = analyze_gitdir(gitdir, repo, sha, base=base, weeks=weeks, progress=say, ref=ref)
     write_outputs(report, out)
-    say("terminé")
+    say("done")
     return report, record(report, out)
 
 
 def compare(spec_a, spec_b, token=None, progress=None):
-    """Compare deux révisions d'un même dépôt (branche ou PR contre main)."""
+    """Compare two revisions of the same repository (branch or PR against main)."""
     oa, na, _ = fetch.parse_spec(spec_a)
     ob, nb, _ = fetch.parse_spec(spec_b)
     if (oa.lower(), na.lower()) != (ob.lower(), nb.lower()):
-        raise ValueError("les deux révisions doivent appartenir au même dépôt")
+        raise ValueError("both revisions must belong to the same repository")
     gitdir, owner, name, sha_a, _ = fetch.fetch(spec_a, token=token, progress=progress)
     _, _, _, sha_b, ref_b = fetch.fetch(spec_b, token=token, progress=progress)
     report = analyze_gitdir(gitdir, f"{owner}/{name}", sha_b, base=sha_a, weeks=0, progress=progress, ref=ref_b)

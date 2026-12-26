@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
-<meta name="claude:search" content="Rapport d'analyse topologique d'un dépôt de code : structure 3D animée des modules, santé du code, problèmes classés par gravité avec corrections, liaisons proposées, couches, évolution et prompt global. Fond sombre prune.">
+<meta name="claude:search" content="Topology analysis report of a code repository: animated 3D structure of the modules, code health, issues ranked by severity with fixes, proposed links, layers, evolution and a global prompt. Dark plum background. Languages: English, French, Japanese, Korean.">
 <style>
 :root{color-scheme:dark;--bg:#1a0f1f;--bg2:#241629;--bg3:#160d1a;--line:#3a2840;--ink:#f6eff8;--mute:#bfaec8;--rose:#ff8fa3;
 --on:#5ec8e5;--opt:#e8d36b;--off:#ff4d6d;
@@ -19,7 +19,9 @@ h3{font:600 16px/1.3 Inter,system-ui,sans-serif;margin:0 0 6px}
 p{margin:0 0 10px}.mute,.k{color:var(--mute)}.sub{color:var(--mute);max-width:80ch}
 code{font:13.5px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:#ffd1db}
 a{color:#9ccfff}
-nav{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5;border-bottom:1px solid var(--line)}
+.top{display:flex;gap:10px;align-items:center;margin:14px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5;border-bottom:1px solid var(--line)}
+nav{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.lang{margin-left:auto;min-height:38px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:inherit;font-size:14px}
 nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:8px 13px;background:var(--bg2);font-size:15px}
 nav a[aria-current=true]{background:#3b2645;border-color:#8f7aa8}
 nav a .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:99px;background:var(--sev-critique);color:#fff;font-size:12px;text-align:center}
@@ -97,28 +99,28 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
 <header>
 <h1 id="headline"></h1>
 <p class="sub" id="subline"></p>
-<nav aria-label="Vues">
- <a href="#structure" data-v="structure">Structure 3D</a>
- <a href="#sante" data-v="sante">Santé</a>
- <a href="#liaisons" data-v="liaisons">Liaisons à faire</a>
- <a href="#couches" data-v="couches">Couches</a>
- <a href="#evolution" data-v="evolution">Évolution</a>
- <a href="#code" data-v="code">Graphe 2D</a>
- <a href="#cartes" data-v="cartes">Cartes vérifiées</a>
- <a href="#activations" data-v="activations">Activations</a>
- <a href="#prompt-v" data-v="prompt-v">Prompt global</a>
-</nav>
+<div class="top"><nav data-i18n-aria="ui.nav.aria">
+ <a href="#structure" data-v="structure" data-i18n="ui.nav.structure"></a>
+ <a href="#sante" data-v="sante" data-i18n="ui.nav.health"></a>
+ <a href="#liaisons" data-v="liaisons" data-i18n="ui.nav.links"></a>
+ <a href="#couches" data-v="couches" data-i18n="ui.nav.layers"></a>
+ <a href="#evolution" data-v="evolution" data-i18n="ui.nav.evolution"></a>
+ <a href="#code" data-v="code" data-i18n="ui.nav.graph"></a>
+ <a href="#cartes" data-v="cartes" data-i18n="ui.nav.maps"></a>
+ <a href="#activations" data-v="activations" data-i18n="ui.nav.acts"></a>
+ <a href="#prompt-v" data-v="prompt-v" data-i18n="ui.nav.prompt"></a>
+</nav><select id="langSel" class="lang"></select></div>
 </header>
 
 <section id="v-structure">
  <div class="bar">
-  <button id="g3rot" aria-pressed="true">Rotation</button><button id="g3flow" aria-pressed="true">Flux</button>
-  <button id="g3color">Couleur : statut</button><button id="g3bins" aria-pressed="true">Exécutables</button><button id="g3tests" aria-pressed="false">Tests</button>
-  <input id="g3q" type="search" placeholder="Aller à un module…" aria-label="Aller à un module"><button id="g3fit">Recadrer</button><button id="g3full">Plein écran</button>
+  <button id="g3rot" aria-pressed="true" data-i18n="ui.g3.rotate"></button><button id="g3flow" aria-pressed="true" data-i18n="ui.g3.flow"></button>
+  <button id="g3color"></button><button id="g3bins" aria-pressed="true" data-i18n="ui.g3.bins"></button><button id="g3tests" aria-pressed="false" data-i18n="ui.g3.tests"></button>
+  <input id="g3q" type="search" data-i18n-ph="ui.g3.goto" data-i18n-aria="ui.g3.goto"><button id="g3fit" data-i18n="ui.g3.fit"></button><button id="g3full" data-i18n="ui.g3.full"></button>
   <span class="mute" id="g3count"></span>
  </div>
  <div class="chips" id="g3chips"></div>
- <div class="wrap" id="g3wrap"><div id="g3d" role="img" aria-label="Structure 3D des modules"></div><aside class="panel" id="g3info"></aside></div>
+ <div class="wrap" id="g3wrap"><div id="g3d" role="img" data-i18n-aria="ui.g3.aria"></div><aside class="panel" id="g3info"></aside></div>
 </section>
 
 <section id="v-sante" hidden>
@@ -127,27 +129,27 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
   <div class="panel" id="lastmerge"></div>
   <div class="panel" id="fronts"></div>
  </div>
- <h2>Problèmes</h2>
+ <h2 data-i18n="ui.issues.title"></h2>
  <div class="bar" id="sevchips"></div>
  <div class="bar">
-  <select id="catSel" aria-label="Catégorie"><option value="">Toutes les catégories</option></select>
-  <select id="crateF" aria-label="Paquet"><option value="">Tous les paquets</option></select>
-  <input id="iq" type="search" placeholder="Chercher…" aria-label="Chercher un problème">
-  <button id="onlyNew" aria-pressed="false">Nouveaux seulement</button>
-  <button id="showAcc" aria-pressed="false">Afficher les acceptés</button>
+  <select id="catSel" data-i18n-aria="ui.issues.cat"><option value="" data-i18n="ui.issues.all_cats"></option></select>
+  <select id="crateF" data-i18n-aria="ui.issues.pkg"><option value="" data-i18n="ui.issues.all_pkgs"></option></select>
+  <input id="iq" type="search" data-i18n-ph="ui.search" data-i18n-aria="ui.issues.search">
+  <button id="onlyNew" aria-pressed="false" data-i18n="ui.issues.only_new"></button>
+  <button id="showAcc" aria-pressed="false" data-i18n="ui.issues.show_acc"></button>
   <span class="mute" id="icount"></span>
  </div>
  <div class="issues" id="issues"></div>
- <div class="bar"><button id="more" hidden>Afficher plus</button></div>
+ <div class="bar"><button id="more" hidden data-i18n="ui.issues.more"></button></div>
 </section>
 
 <section id="v-liaisons" hidden>
- <p class="sub">Pour chaque module ou couche isolé, les points d'entrée déjà lancés (exécutables appelés par un workflow, modules du produit) qui partagent ses dépendances, ont été modifiés avec lui ou portent un nom proche. Regroupés par destination : chaque groupe est un lot de raccordement. Une suggestion est une hypothèse (atteignabilité statique, noms, co-modifications) à vérifier dans le code, pas une preuve d'utilité.</p>
- <div class="bar"><input id="lq" type="search" placeholder="Filtrer…" aria-label="Filtrer les liaisons"><span class="mute" id="lcount"></span></div>
+ <p class="sub" data-i18n="ui.links.sub"></p>
+ <div class="bar"><input id="lq" type="search" data-i18n-ph="ui.filter" data-i18n-aria="ui.links.filter"><span class="mute" id="lcount"></span></div>
  <div class="lots" id="lots"></div>
- <h2>Sans destination évidente</h2>
- <p class="sub">Aucun point d'entrée ne ressemble assez à ces modules : les raccorder demande une décision (nouveau point d'entrée, ou archivage).</p>
- <div class="tw"><table><thead><tr><th>Module</th><th>État</th><th class="n">Lignes</th><th>Depuis</th></tr></thead><tbody id="nolink"></tbody></table></div>
+ <h2 data-i18n="ui.links.nohost"></h2>
+ <p class="sub" data-i18n="ui.links.nohost_sub"></p>
+ <div class="tw"><table><thead><tr><th data-i18n="ui.col.module"></th><th data-i18n="ui.col.state"></th><th class="n" data-i18n="ui.col.lines"></th><th data-i18n="ui.col.since"></th></tr></thead><tbody id="nolink"></tbody></table></div>
 </section>
 
 <section id="v-couches" hidden>
@@ -155,64 +157,64 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
  <div class="legend" id="layerLegend"></div>
  <div class="wrap">
   <div id="fams"></div>
-  <aside class="panel" id="layerInfo"><h3>Lire les couches</h3><p>Chaque ligne est une famille de couches repérée dans les noms du dépôt (drapeaux, fichiers, documents, workflows). Une pastille cerclée de blanc est la dernière couche en service de sa famille. Cliquez une pastille pour sa fiche.</p></aside>
+  <aside class="panel" id="layerInfo"><h3 data-i18n="ui.layers.read"></h3><p data-i18n="ui.layers.read_p"></p></aside>
  </div>
 </section>
 
 <section id="v-evolution" hidden>
  <p class="sub" id="evoSub"></p>
  <div class="small" id="evo"></div>
- <h2>Points mesurés</h2>
+ <h2 data-i18n="ui.evo.points"></h2>
  <div class="tw"><table id="evoTable"></table></div>
 </section>
 
 <section id="v-code" hidden>
- <p class="sub">Graphe des modules, colorés selon ce qui les atteint vraiment (analyse statique des imports, des workflows et des lanceurs externes déclarés dans le profil).</p>
+ <p class="sub" data-i18n="ui.code.sub"></p>
  <div class="bar">
-  <button id="vMod" aria-pressed="true">Modules</button><button id="vCrate" aria-pressed="false">Paquets</button>
-  <button id="tBin" aria-pressed="false">Bins et exemples</button><button id="tAct" aria-pressed="false">Activité récente</button>
-  <input id="q" type="search" placeholder="Chercher un module…" aria-label="Chercher un module"><select id="crateSel" aria-label="Filtrer un crate"><option value="">Tous les paquets</option></select><button id="reset">Tout réafficher</button>
+  <button id="vMod" aria-pressed="true" data-i18n="ui.code.modules"></button><button id="vCrate" aria-pressed="false" data-i18n="ui.code.packages"></button>
+  <button id="tBin" aria-pressed="false" data-i18n="ui.code.bins"></button><button id="tAct" aria-pressed="false" data-i18n="ui.code.activity"></button>
+  <input id="q" type="search" data-i18n-ph="ui.code.search" data-i18n-aria="ui.code.search"><select id="crateSel" data-i18n-aria="ui.issues.pkg"><option value="" data-i18n="ui.issues.all_pkgs"></option></select><button id="reset" data-i18n="ui.code.reset"></button>
  </div>
  <div class="chips" id="chips"></div>
- <div class="wrap"><div id="cy" role="img" aria-label="Graphe des modules"></div><aside class="panel" id="info"><h3>Lire le graphe</h3><p>Chaque cercle est un module, dans le cadre de son crate ; sa taille suit ses lignes. Les cercles à bord blanc n'ont aucun consommateur. Cliquez un module pour sa fiche, ses problèmes et ses liaisons proposées.</p></aside></div>
+ <div class="wrap"><div id="cy" role="img" data-i18n-aria="ui.code.aria"></div><aside class="panel" id="info"><h3 data-i18n="ui.code.read"></h3><p data-i18n="ui.code.read_p"></p></aside></div>
 </section>
 
 <section id="v-cartes" hidden>
- <div class="bar"><select id="mapSel" aria-label="Carte"></select><span class="mute" id="mapState"></span></div>
+ <div class="bar"><select id="mapSel" data-i18n-aria="ui.map.aria"></select><span class="mute" id="mapState"></span></div>
  <p class="sub" id="mapDesc"></p>
- <div class="legend"><span><i class="line" style="border-color:var(--on)"></i>connexion active</span><span><i class="line" style="border-color:var(--opt);border-top-style:dashed"></i>raccord optionnel</span><span><i class="line" style="border-color:var(--off);border-top-style:dashed"></i>liaison manquante</span><span><span class="ok">✓</span> preuve retrouvée dans le code</span><span><span class="bad">⚠</span> preuve perdue : à revoir</span></div>
+ <div class="legend"><span><i class="line" style="border-color:var(--on)"></i><span data-i18n="ui.map.leg_active"></span></span><span><i class="line" style="border-color:var(--opt);border-top-style:dashed"></i><span data-i18n="ui.map.leg_optional"></span></span><span><i class="line" style="border-color:var(--off);border-top-style:dashed"></i><span data-i18n="ui.map.leg_missing"></span></span><span><span class="ok">✓</span> <span data-i18n="ui.map.leg_found"></span></span><span><span class="bad">⚠</span> <span data-i18n="ui.map.leg_lost"></span></span></div>
  <div class="wrap">
-  <svg id="map" class="map" role="img" aria-label="Carte d'architecture déclarée"></svg>
+  <svg id="map" class="map" role="img" data-i18n-aria="ui.map.svg"></svg>
   <aside class="panel" id="mapInfo"></aside>
  </div>
- <h2>Liaisons manquantes déclarées</h2>
+ <h2 data-i18n="ui.map.declared_missing"></h2>
  <div class="miss" id="mapMiss"></div>
 </section>
 
 <section id="v-activations" hidden>
  <div id="snapHead"></div>
  <div id="r3root">
- <p class="sub">L'organe R3 prédit l'octet suivant en huit décisions binaires, du bit de poids fort au plus faible. Chaque décision lit 17 poids sur une page choisie par hachage de (octet t−2, octet t−1, nœud de l'arbre). Cliquez un caractère pour voir ce qui s'active à cet endroit ; la couleur du texte donne le coût en bits de chaque octet.</p>
- <div class="bar"><select id="trSel" aria-label="Extrait"></select><button id="prev" aria-label="Octet précédent">←</button><button id="next" aria-label="Octet suivant">→</button><span class="mute" id="pos"></span></div>
- <div id="txt" aria-label="Extrait DEV coloré par coût en bits"></div>
- <svg id="r3svg" viewBox="0 0 1200 520" role="img" aria-label="Activations d'une prédiction"></svg>
+ <p class="sub" data-i18n="ui.r3.sub"></p>
+ <div class="bar"><select id="trSel" data-i18n-aria="ui.r3.excerpt"></select><button id="prev" data-i18n-aria="ui.r3.prev">←</button><button id="next" data-i18n-aria="ui.r3.next">→</button><span class="mute" id="pos"></span></div>
+ <div id="txt" data-i18n-aria="ui.r3.txt"></div>
+ <svg id="r3svg" viewBox="0 0 1200 520" role="img" data-i18n-aria="ui.r3.svg"></svg>
  <div class="grid2" style="margin-top:12px">
   <div class="panel" id="headinfo"></div>
-  <div class="panel"><h3>Coût par profondeur de l'arbre (DEV)</h3><div class="bars" id="depth"></div><p class="k" id="depthnote"></p></div>
+  <div class="panel"><h3 data-i18n="ui.r3.depth"></h3><div class="bars" id="depth"></div><p class="k" id="depthnote"></p></div>
  </div>
- <h2>Capacité réellement activée</h2>
+ <h2 data-i18n="ui.r3.capacity"></h2>
  <div class="figs" id="r3figs"></div>
  <div class="grid2">
-  <div class="panel"><h3>Coût par source (DEV)</h3><div class="bars" id="bysrc"></div></div>
-  <div class="panel"><h3>Ce que les chiffres montrent</h3><ul id="r3notes"></ul></div>
+  <div class="panel"><h3 data-i18n="ui.r3.bysrc"></h3><div class="bars" id="bysrc"></div></div>
+  <div class="panel"><h3 data-i18n="ui.r3.notes"></h3><ul id="r3notes"></ul></div>
  </div>
  </div>
 </section>
 
 <section id="v-prompt-v" hidden>
- <p class="sub">Un seul prompt, prêt à coller dans un agent de code, qui décrit tout le travail de raccordement relevé par cette analyse, par lots et par ordre de gravité.</p>
- <div class="bar"><button id="copy">Copier le prompt</button><span class="mute" id="copied" aria-live="polite"></span></div>
- <textarea id="prompt" readonly aria-label="Prompt global"></textarea>
+ <p class="sub" data-i18n="ui.prompt.sub"></p>
+ <div class="bar"><button id="copy" data-i18n="ui.prompt.copy"></button><span class="mute" id="copied" aria-live="polite"></span></div>
+ <textarea id="prompt" readonly data-i18n-aria="ui.nav.prompt"></textarea>
 </section>
 
 <footer id="foot"></footer>

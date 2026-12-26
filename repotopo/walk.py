@@ -1,5 +1,5 @@
-"""Parcours borné d'une copie de dépôt : liens symboliques ignorés, dossiers
-générés ignorés, taille et nombre de fichiers plafonnés."""
+"""Bounded walk of a repository copy: symbolic links ignored, generated folders
+ignored, file size and file count capped."""
 
 import os
 
@@ -15,7 +15,7 @@ class TooLarge(Exception):
 
 
 def iter_files(root, max_files=MAX_FILES):
-    """Chemins relatifs (séparateur `/`) des fichiers ordinaires du dépôt."""
+    """Relative paths (separator `/`) of the repository's regular files."""
     out = []
     root = os.path.abspath(root)
     for base, dirs, files in os.walk(root, followlinks=False):
