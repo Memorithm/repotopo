@@ -336,7 +336,7 @@
  "ui.g3.links": "Proposed links (hypotheses)",
  "ui.g3.nowebgl": "WebGL unavailable: use the “2D graph” view.",
  "ui.g3.read": "Reading the structure",
- "ui.g3.read_p": "Each sphere is a module (sized by its lines) or an executable; its color says what really reaches it. Particles follow the direction of imports. In {green}, the proposed links (hypotheses to check); in {red}, the cycles. Pulsing spheres carry a critical or high issue.",
+ "ui.g3.read_p": "Each sphere is a module (sized by its lines) or an executable; its color says what really reaches it. Electrical pulses illustrate the direction of static imports only; they do not prove runtime data transfer. In {green}, the proposed links (hypotheses to check); in {red}, the cycles. Pulsing spheres carry a critical or high issue.",
  "ui.g3.red": "red",
  "ui.g3.rotate": "Rotation",
  "ui.g3.tests": "Tests",
