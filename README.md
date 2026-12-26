@@ -71,6 +71,12 @@ repotopo mcp
 Each analysis produces `index.html` (standalone page, works offline),
 `report.json`, `report.md` (summary of the latest merge) and `prompt.md`.
 
+In the Issues view, **Export all — HTML** downloads a standalone, printable
+issue catalogue and **Export all — JSON** downloads the full report. Both
+include every detected issue, including accepted issues, regardless of search,
+severity, category, or pagination. Downloads are generated locally in the
+browser; keep private-repository reports private.
+
 ## MCP server
 
 `.mcp.json` at the root declares the server for Claude Code. Elsewhere:

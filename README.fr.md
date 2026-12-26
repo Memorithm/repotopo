@@ -71,6 +71,13 @@ repotopo mcp
 Chaque analyse produit `index.html` (page autonome, hors ligne), `report.json`,
 `report.md` (bilan de la dernière fusion) et `prompt.md`.
 
+Dans la vue Problèmes, **Tout exporter — HTML** télécharge un catalogue
+autonome et imprimable des anomalies ; **Tout exporter — JSON** télécharge
+le rapport complet. Les deux incluent toutes les anomalies détectées, y
+compris celles acceptées, sans tenir compte de la recherche, des filtres
+ou de la pagination. Les fichiers sont générés localement dans le navigateur ;
+les rapports des dépôts privés doivent rester privés.
+
 ## Serveur MCP
 
 `.mcp.json` à la racine déclare le serveur pour Claude Code. Ailleurs :

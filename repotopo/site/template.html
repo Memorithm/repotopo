@@ -136,6 +136,12 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
   <div class="panel" id="fronts"></div>
  </div>
  <h2 data-i18n="ui.issues.title"></h2>
+ <div class="bar">
+  <button type="button" id="exportHtml" data-i18n="ui.export.html" data-i18n-title="ui.export.scope"></button>
+  <button type="button" id="exportJson" data-i18n="ui.export.json" data-i18n-title="ui.export.scope"></button>
+  <span class="mute" data-i18n="ui.export.scope"></span>
+  <span id="exportStatus" role="status" aria-live="polite"></span>
+ </div>
  <div class="bar" id="sevchips"></div>
  <div class="bar">
   <select id="catSel" data-i18n-aria="ui.issues.cat"><option value="" data-i18n="ui.issues.all_cats"></option></select>

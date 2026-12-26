@@ -113,6 +113,7 @@ function renderIssues(){
  $('more').hidden=rows.length<=filt.limit;
 }
 function initIssues(){
+ window.TOPO_EXPORT.bind(T,window.I18N);
  const cnt={};live.forEach(i=>cnt[i.severity]=(cnt[i.severity]||0)+1);
  $('sevchips').innerHTML=Object.keys(SEV).map(s=>`<button class="chip" data-sev="${s}" aria-pressed="true"><i style="background:${css(SEV[s][1])}"></i>${SEV[s][2]} ${SEV[s][0]} · ${cnt[s]||0}</button>`).join('');
  $('sevchips').onclick=e=>{const b=e.target.closest('[data-sev]');if(!b)return;const s=b.dataset.sev;filt.sev.has(s)?filt.sev.delete(s):filt.sev.add(s);b.setAttribute('aria-pressed',filt.sev.has(s));filt.limit=60;renderIssues();};
