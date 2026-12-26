@@ -411,6 +411,39 @@ class JobQueue(unittest.TestCase):
             self.assertEqual(a["state"], "cancelled")
 
 
+class ServeTwice(unittest.TestCase):
+    def test_second_start_reuses_the_running_window_or_picks_a_free_port(self):
+        import http.server as hs
+        import socket
+        first = hs.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = first.server_address[1]
+        t = threading.Thread(target=first.serve_forever, daemon=True)
+        t.start()
+        try:
+            with mock.patch("webbrowser.open") as wb:
+                server.serve(port, open_browser=True)  # returns at once: already running
+            wb.assert_called_once_with(f"http://127.0.0.1:{port}/")
+        finally:
+            first.shutdown()
+            first.server_close()
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        try:
+            started = {}
+            real = hs.ThreadingHTTPServer.serve_forever
+
+            def stop_now(self, *a, **kw):
+                started["port"] = self.server_address[1]
+                raise KeyboardInterrupt
+            with mock.patch.object(hs.ThreadingHTTPServer, "serve_forever", stop_now):
+                server.serve(busy.getsockname()[1])
+            self.assertNotEqual(started["port"], busy.getsockname()[1])
+            self.assertIs(hs.ThreadingHTTPServer.serve_forever, real)
+        finally:
+            busy.close()
+
+
 class Packaging(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

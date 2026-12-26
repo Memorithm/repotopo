@@ -14,6 +14,8 @@ $ErrorActionPreference = 'Stop'
 $ref = if ($env:REPOTOPO_REF) { $env:REPOTOPO_REF } else { 'main' }
 $src = if ($env:REPOTOPO_SOURCE) { $env:REPOTOPO_SOURCE } else { "https://github.com/Memorithm/repotopo/archive/$ref.zip" }
 $data = Join-Path $env:LOCALAPPDATA 'repotopo'
+# A local folder becomes a file:// URL for the "name @ url" form used by uv.
+$req = if (Test-Path $src) { "repotopo @ $(([Uri](Resolve-Path $src).Path).AbsoluteUri)" } else { "repotopo @ $src" }
 
 function Say($msg) { Write-Host "repotopo: $msg" }
 
@@ -29,22 +31,47 @@ function Add-UserPath($dir) {
 }
 
 # Find Python 3.11+ (the py launcher first; the Microsoft Store alias is skipped).
-$py = $null
-$candidates = @(@('py', '-3.13'), @('py', '-3.12'), @('py', '-3.11'), @('py', '-3'), @('python'), @('python3'))
-foreach ($c in $candidates) {
-    $cmd = Get-Command $c[0] -ErrorAction SilentlyContinue
-    if (-not $cmd -or $cmd.Source -like '*WindowsApps*') { continue }
-    $exe = & $c[0] $c[1..($c.Length)] -c 'import sys; print(sys.executable) if sys.version_info >= (3, 11) else sys.exit(1)' 2>$null
-    if ($LASTEXITCODE -eq 0 -and $exe) { $py = $exe.Trim(); break }
+# A launcher without any Python prints an error: that only means "try the next one".
+function Find-Python {
+    $ErrorActionPreference = 'Continue'
+    foreach ($c in @('py -3.13', 'py -3.12', 'py -3.11', 'py -3', 'python', 'python3')) {
+        $parts = @($c -split ' ')
+        $cmd = Get-Command $parts[0] -ErrorAction SilentlyContinue
+        if (-not $cmd -or $cmd.Source -like '*WindowsApps*') { continue }
+        $rest = @($parts | Select-Object -Skip 1)
+        try {
+            $exe = & $parts[0] @rest -c 'import sys; print(sys.executable) if sys.version_info >= (3, 11) else sys.exit(1)' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $exe) { return "$exe".Trim() }
+        } catch { }
+    }
+    return $null
+}
+
+# Reload the PATH after an installation made by winget.
+function Update-SessionPath {
+    $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'User'),
+                  [Environment]::GetEnvironmentVariable('Path', 'Machine'), $env:Path) -join ';'
+}
+
+$py = Find-Python
+if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+    Say 'Python 3.11+ not found: installing Python 3.12 for this user with winget...'
+    winget install --exact --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements
+    Update-SessionPath
+    $py = Find-Python
+    if (-not $py) {
+        $guess = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+        if (Test-Path $guess) { $py = $guess }
+    }
 }
 if (-not $py) {
-    throw 'Python 3.11 or newer is required: winget install Python.Python.3.12 (or https://www.python.org/downloads/), then open a new terminal.'
+    throw 'Python 3.11 or newer is required: winget install Python.Python.3.12 (or https://www.python.org/downloads/), then run this installer again in a new terminal.'
 }
 Say "using $py"
 
 if (Get-Command uv -ErrorAction SilentlyContinue) {
     Say 'installing with uv'
-    uv tool install --force --python $py "repotopo @ $src"
+    uv tool install --force --python $py $req
     if ($LASTEXITCODE -ne 0) { throw 'uv tool install failed' }
     Add-UserPath ("$(uv tool dir --bin)".Trim())
 } elseif (Get-Command pipx -ErrorAction SilentlyContinue) {
@@ -63,7 +90,14 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
 }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Say 'warning: git is not installed; repotopo needs it to fetch repositories (winget install Git.Git).'
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Say 'git not found: installing Git with winget (repotopo needs it to fetch repositories)...'
+        winget install --exact --id Git.Git --silent --accept-package-agreements --accept-source-agreements
+        Update-SessionPath
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Say 'warning: git is not installed; repotopo needs it to fetch repositories (winget install Git.Git).'
+    }
 }
 Say "installed: $(repotopo --version)"
 Say 'start the window with:  repotopo serve --open'

@@ -177,8 +177,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(404, {"error": "introuvable"})
 
 
+class _Server(http.server.ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second server take a port already in use.
+    allow_reuse_address = os.name != "nt"
+
+
+def _already_running(port):
+    """True when a repotopo window already answers on this port."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as resp:  # noqa: S310 - loopback only
+            return b"repotopo" in resp.read(65536).lower()
+    except OSError:
+        return False
+
+
 def serve(port=8765, open_browser=False):
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        httpd = _Server(("127.0.0.1", port), Handler)
+    except OSError:
+        if _already_running(port):
+            # Started twice (shortcut clicked again): show the running window.
+            url = f"http://127.0.0.1:{port}/"
+            print(f"repotopo: already running at {url}", flush=True)
+            if open_browser:
+                import webbrowser
+                webbrowser.open(url)
+            return
+        httpd = _Server(("127.0.0.1", 0), Handler)  # port taken by something else
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"repotopo: {url}  (Ctrl+C to stop)", flush=True)
     if open_browser:
