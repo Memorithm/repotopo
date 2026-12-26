@@ -94,15 +94,18 @@ def health_score(m):
     return max(0, min(100, round(base - penalty)))
 
 
-def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=None, identity=None, receipts_dirs=()):
+def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=None, identity=None, receipts_dirs=(), receipt_bundle=None):
     """Analyze the exact revision `sha` of a git repository (bare or not)."""
     say = progress or (lambda *_: None)
     history.sweep()
     sha = history.resolve(gitdir, sha)
     pdir, config, external = load_profile(repo)
     repo_id = (identity or {}).get("id")
-    dirs = list(receipts_dirs) + ([os.path.join(pdir, "receipts")] if pdir else [])
-    receipts, rejected = evidence.load_receipts(dirs, repo, repo_id, sha)
+    external_receipts, external_rejected = evidence.load_receipts(receipts_dirs, repo, repo_id, sha, capture=receipt_bundle)
+    profile_receipts, profile_rejected = evidence.load_receipts([os.path.join(pdir, "receipts")] if pdir else [], repo, repo_id, sha)
+    receipts = list({r["sha256"]: r for r in profile_receipts + external_receipts}.values())
+    rejected = external_rejected + profile_rejected
+    external_digests = sorted(r["sha256"] for r in external_receipts)
     head = history.commit_info(gitdir, sha)
     head["pr"] = pr_number(head["subject"])
     head["ref"] = ref
@@ -155,10 +158,16 @@ def analyze_gitdir(gitdir, repo, sha, base=None, weeks=8, progress=None, ref=Non
     # The key holds the *requested* base: the automatic one (the parent commit) follows
     # from the SHA, so a lookup made before the analysis computes the same key.
     params = {"weeks": weeks, "base": base}
+    if receipts_dirs:
+        # Distinguish an explicit evidence selection from a plain analysis even
+        # at the same commit, tool and profile. Never hash caller paths.
+        params["external_receipts_sha256"] = external_digests
+        params["external_receipts_rejected"] = sorted(external_rejected, key=lambda x: (x["file"], x["why"]))
     provenance = {"base_sha": diff["base"]["sha"] if diff else None, "repo": repo, "repo_id": repo_id, "repo_node_id": (identity or {}).get("node_id"),
                   "private": (identity or {}).get("private"), "sha": sha, "ref": ref, "tool": tool,
                   "profile": store.profile_digest(pdir), "graph_version": store.GRAPH_VERSION, "params": params,
-                  "receipts": [r["id"] for r in receipts], "receipts_rejected": rejected}
+                  "receipts": [r["id"] for r in receipts], "receipts_rejected": rejected,
+                  "external_receipts_sha256": external_digests, "external_receipts_rejected": external_rejected}
     provenance["key"] = store.cache_key(repo_id, sha, tool, provenance["profile"], params)
     return {"provenance": provenance, "responses": [r for r in config.get("responses", []) if isinstance(r, str)],
             "axes": cur["axes"],
@@ -191,7 +200,7 @@ def report_id_of(out):
     return os.path.relpath(out, os.path.join(fetch.home(), "reports")).replace(os.sep, "/")
 
 
-def write_outputs(report, out):
+def write_outputs(report, out, receipt_bundle=None):
     """Write the four outputs into a private temporary folder, then swap it
     in: a reader never sees a half-written report."""
     parent = store.private_dir(os.path.dirname(os.path.abspath(out)))
@@ -202,6 +211,16 @@ def write_outputs(report, out):
                  "prompt.md": report["prompt"] + "\n", "index.html": render.html(report, PKG)}
         for fname, text in files.items():
             store.write_atomic(os.path.join(tmp, fname), text)
+        expected = report.get("provenance", {}).get("external_receipts_sha256", [])
+        bundle = receipt_bundle or {}
+        if sorted(bundle) != expected:
+            raise ValueError("external receipt bundle missing or mismatched")
+        if expected:
+            directory = store.private_dir(os.path.join(tmp, ".receipts"))
+            for digest, blob in bundle.items():
+                if not re.fullmatch(r"[0-9a-f]{64}", digest) or hashlib.sha256(blob).hexdigest() != digest:
+                    raise ValueError("external receipt content digest mismatch")
+                store.write_atomic(os.path.join(directory, digest + ".json"), blob)
         old = None
         if os.path.exists(out):
             old = out + f".old-{os.getpid()}-{threading.get_ident()}"
@@ -273,6 +292,30 @@ def _entry(report_id):
     return entry
 
 
+def _receipt_bundle_dir(report_id, report):
+    expected = report.get("provenance", {}).get("external_receipts_sha256")
+    if (not isinstance(expected, list) or not expected or len(expected) > 1000
+            or not all(isinstance(d, str) and re.fullmatch(r"[0-9a-f]{64}", d) for d in expected)
+            or expected != sorted(set(expected))):
+        raise ValueError("missing or invalid external receipt identity")
+    directory = os.path.join(safe_report_dir(report_id), ".receipts")
+    if os.path.islink(directory) or not os.path.isdir(directory):
+        raise ValueError("stored external receipt bundle missing; import the original receipts again")
+    if sorted(os.listdir(directory)) != [d + ".json" for d in expected]:
+        raise ValueError("stored external receipt roster mismatch")
+    total = 0
+    for digest in expected:
+        p = os.path.join(directory, digest + ".json")
+        if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > 20_000_000:
+            raise ValueError("unsafe stored external receipt")
+        with open(p, "rb") as handle:
+            blob = handle.read(20_000_001)
+        total += len(blob)
+        if total > 128 * 1024 * 1024 or hashlib.sha256(blob).hexdigest() != digest:
+            raise ValueError("stored external receipt digest or budget mismatch")
+    return directory, expected
+
+
 def refresh_args(report_id):
     """Refresh the same repository/ref with the original history parameters."""
     entry = _entry(report_id)
@@ -288,8 +331,21 @@ def refresh_args(report_id):
     params = prov.get("params") or {}
     if not isinstance(params, dict):
         raise ValueError("invalid stored report parameters")
-    return {"repo": repo, "weeks": max(0, min(26, int(params.get("weeks", 8)))), "force": True,
+    args = {"repo": repo, "weeks": max(0, min(26, int(params.get("weeks", 8)))), "force": True,
             "expected_repo_id": entry.get("repo_id"), "base": params.get("base")}
+    external = prov.get("external_receipts_sha256")
+    if external:
+        _receipt_bundle_dir(report_id, report)
+        args["receipt_report_id"] = report_id
+    elif external is None and prov.get("receipts"):
+        # Pre-bundle reports did not record external source selection. A
+        # refresh is safe only when the former evidence is still in the profile.
+        pdir = profile_dir(entry["repo"])
+        managed, _ = evidence.load_receipts([os.path.join(pdir, "receipts")] if pdir else [],
+                                             entry["repo"], entry.get("repo_id"), entry["sha"])
+        if not set(prov["receipts"]) <= {r["id"] for r in managed}:
+            raise ValueError("legacy report has external receipts; re-import them using --receipts before refresh")
+    return args
 
 
 def _revision_lock(repo, repo_id, sha):
@@ -358,7 +414,7 @@ def cached(repo, identity, sha, pdir, params):
     return None, key
 
 
-def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True, receipts_dirs=(), expected_repo_id=None):
+def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True, receipts_dirs=(), expected_repo_id=None, receipt_report_id=None):
     """Fetch `spec` (owner/repo[@ref] or URL) and analyze it. Reuses an
     existing report only when its provenance matches exactly."""
     say = progress or (lambda *_: None)
@@ -370,6 +426,16 @@ def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True
                                                 repo_id=(identity or {}).get("id"))
     repo = f"{owner}/{name}"
     pdir = profile_dir(repo)
+    expected_receipts = None
+    if receipt_report_id:
+        if receipts_dirs:
+            raise ValueError("cannot combine stored and new receipt selection")
+        prior = load_report(receipt_report_id)
+        if (prior.get("repo", "").lower() != repo.lower() or
+                prior.get("provenance", {}).get("repo_id") != (identity or {}).get("id")):
+            raise ValueError("stored receipt repository identity does not match")
+        directory, expected_receipts = _receipt_bundle_dir(receipt_report_id, prior)
+        receipts_dirs = (directory,)
     with _revision_lock(repo, (identity or {}).get("id"), sha):
         if reuse and not base and not receipts_dirs:
             out, _key = cached(repo, identity, sha, pdir, {"weeks": weeks, "base": None})
@@ -377,11 +443,14 @@ def analyze_repo(spec, base=None, weeks=8, progress=None, token=None, reuse=True
                 say("report already computed for this revision")
                 report = load_report(report_id_of(out))
                 return report, record(report, out)
+        bundle = {}
         report = analyze_gitdir(gitdir, repo, sha, base=base, weeks=weeks, progress=say, ref=ref, identity=identity,
-                                receipts_dirs=receipts_dirs)
+                                receipts_dirs=receipts_dirs, receipt_bundle=bundle)
         prov = report["provenance"]
+        if expected_receipts is not None and sorted(bundle) != expected_receipts:
+            raise ValueError("stored receipt selection changed during refresh")
         out = report_dir(repo, sha, prov["key"], prov["repo_id"])
-        write_outputs(report, out)
+        write_outputs(report, out, receipt_bundle=bundle)
         entry = record(report, out)
     say("done")
     return report, entry

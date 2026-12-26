@@ -68,11 +68,13 @@ def main(argv=None):
         if identity is None and not args.offline:
             owner, name, _ = fetch.parse_spec(args.repo)
             identity = fetch.repo_identity(owner, name)
+        bundle = {}
         report = engine.analyze_gitdir(os.path.abspath(args.path), args.repo, args.rev, base=args.base,
-                                       weeks=args.weeks, progress=_say, identity=identity, receipts_dirs=args.receipts)
+                                       weeks=args.weeks, progress=_say, identity=identity, receipts_dirs=args.receipts,
+                                       receipt_bundle=bundle)
         prov = report["provenance"]
         out = args.out or engine.report_dir(args.repo, report["head"]["sha"], prov["key"], prov["repo_id"])
-        engine.write_outputs(report, out)
+        engine.write_outputs(report, out, receipt_bundle=bundle)
         if not args.out:
             engine.record(report, out)
         print(os.path.join(out, "index.html"))

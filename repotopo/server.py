@@ -59,7 +59,7 @@ def _job(kind, args):
             job["state"] = "starting"
             try:
                 if kind == "analyze":
-                    options = {k: args[k] for k in ("base", "expected_repo_id") if args.get(k) is not None}
+                    options = {k: args[k] for k in ("base", "expected_repo_id", "receipt_report_id") if args.get(k) is not None}
                     report, entry = engine.analyze_repo(args["repo"], weeks=args.get("weeks", 8), progress=say,
                                                         reuse=not args.get("force"), **options)
                     job["result"] = entry

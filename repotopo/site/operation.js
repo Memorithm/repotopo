@@ -81,7 +81,17 @@ function sections(p){
   line(b,L('ui.operation.receipt_state'),L(current?'ui.operation.current':'ui.operation.stale'));
   line(b,L('ui.operation.sha'),r.sha);
   line(b,L('ui.operation.receipt_entry'),r.entry);
+  line(b,L('ui.operation.receipt_source'),r.source?.url);
+  line(b,L('ui.operation.receipt_time'),r.generated_at);
   line(b,L('ui.operation.receipt_counts'),`tests=${r.tests||0}, counters=${r.counters||0}, decision=${r.decision||0}, ablation=${r.ablation||0}`);
+  for(const output of r.outputs||[]){
+   const detail=el('div');append(detail,el('h3',L('ui.operation.receipt_output')+': '+output.name));
+   line(detail,L('ui.operation.receipt_output_kind'),output.kind);
+   line(detail,L('ui.operation.receipt_output_bytes'),output.bytes);
+   line(detail,L('ui.operation.receipt_output_digest'),output.sha256);
+   if(output.summary)append(detail,el('p',output.summary));
+   append(b,detail);
+  }
   append(receipts,panel(r.id,b));
  }
  for(const box of [artifacts,screens,examples,receipts])if(!box.childNodes.length)empty(box);

@@ -85,12 +85,16 @@ avec la référence et les paramètres historiques d’origine (une branche évo
 un commit épinglé reste fixe). Un changement d’identité GitHub est refusé.
 **×** retire uniquement l’analyse locale sélectionnée et son rapport réutilisable,
 après confirmation : le dépôt GitHub, les objets Git en cache, les profils
-privés et les autres révisions sont préservés.
+privés et les autres révisions sont préservés. Les reçus externes `--receipts` acceptés sont conservés
+en privé avec leur rapport et leurs empreintes complètes (sans mémoriser les
+chemins de l’utilisateur), puis réutilisés lors de l’actualisation. Une sélection
+de preuves différente n’écrase pas le rapport initial ; les anciens reçus non
+conservés doivent être réimportés s’ils ne sont plus présents dans le profil.
 
 **Fonctionnement** montre les exécutables déclarés, les dépendances statiques,
 les extraits du README, les commandes et sorties documentées, les captures
 matricielles locales référencées et les chemins d’artefacts déclarés. Les reçus
-d’exécution importés pour la révision exacte sont distingués. Aucun code du
+d’exécution importés pour la révision exacte sont distingués. Un reçu peut contenir des métadonnées `outputs` (nom, SHA-256, octets et type/résumé facultatifs) ; elles sont présentées comme déclarées par le reçu, sans téléchargement ni exécution indépendante. Aucun code du
 dépôt n’est exécuté ni image d’aperçu récupérée à distance. Actualisez un ancien
 rapport pour récupérer cet aperçu documentaire.
 
