@@ -294,7 +294,3 @@ python3 -m unittest discover -s tests -v
 
 Licences des bibliothèques embarquées : `repotopo/vendor/LICENSES.txt`
 (Cytoscape.js, fCoSE, 3d-force-graph avec three.js, MIT).
-
-### Vue 3D
-
-Les sphères et les particules électriques représentent les imports statiques, et non une exécution réelle. Pour `Memorithm/SML-GENIUS` uniquement, une enveloppe cérébrale translucide et facultative entoure des groupes fonctionnels déterministes déduits des noms de modules. Il s’agit d’un schéma, pas d’une carte anatomique. La rotation et les particules sont désactivées si la préférence de réduction des animations est active.

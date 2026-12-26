@@ -86,7 +86,7 @@ def html(report, here):
         with open(os.path.join(here, "vendor", lib), encoding="utf-8") as handle:
             libs.append("<script>\n" + handle.read().replace("</script", "<\\/script") + "\n</script>")
     scripts = []
-    for name in ("i18n.js", "export.js", "layer_export.js", "path_export.js", "app.js", "operation.js", "code.js", "paths.js", "graph3d_layout.js", "graph3d.js", "r3.js"):
+    for name in ("i18n.js", "export.js", "layer_export.js", "path_export.js", "app.js", "operation.js", "code.js", "paths.js", "graph3d.js", "r3.js"):
         with open(os.path.join(site, name), encoding="utf-8") as handle:
             scripts.append("<script>\n" + handle.read() + "\n</script>")
     data = json.dumps(report, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
