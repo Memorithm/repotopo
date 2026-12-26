@@ -36,7 +36,7 @@ Get-ChildItem -Recurse -Directory -Filter '__pycache__' $pkg | Remove-Item -Recu
 $git = Get-Checked "https://github.com/git-for-windows/git/releases/download/$MinGitTag/$MinGitFile" $MinGitFile $MinGitSha256
 Expand-Archive $git (Join-Path $build 'git')
 
-# Command and launcher.
+# Command and launcher (distinct names: Windows file names ignore case).
 Set-Content -Encoding ascii (Join-Path $build 'repotopo.cmd') @'
 @echo off
 setlocal
@@ -44,7 +44,7 @@ set "RT=%~dp0"
 set "PATH=%RT%git\cmd;%PATH%"
 "%RT%python\python.exe" -m repotopo %*
 '@
-Set-Content -Encoding ascii (Join-Path $build 'RepoTopo.cmd') @'
+Set-Content -Encoding ascii (Join-Path $build 'RepoTopo-window.cmd') @'
 @echo off
 title RepoTopo (close this window to stop)
 call "%~dp0repotopo.cmd" serve --open

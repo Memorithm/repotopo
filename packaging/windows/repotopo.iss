@@ -45,16 +45,16 @@ Name: "addtopath"; Description: "{cm:AddToPath}"
 Source: "build\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\RepoTopo"; Filename: "{app}\RepoTopo.cmd"; WorkingDir: "{userdocs}"
+Name: "{group}\RepoTopo"; Filename: "{app}\RepoTopo-window.cmd"; WorkingDir: "{userdocs}"
 Name: "{group}\{cm:UninstallProgram,RepoTopo}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\RepoTopo"; Filename: "{app}\RepoTopo.cmd"; WorkingDir: "{userdocs}"; Tasks: desktopicon
+Name: "{userdesktop}\RepoTopo"; Filename: "{app}\RepoTopo-window.cmd"; WorkingDir: "{userdocs}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; \
     ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-Filename: "{app}\RepoTopo.cmd"; Description: "{cm:Launch}"; WorkingDir: "{userdocs}"; \
+Filename: "{app}\RepoTopo-window.cmd"; Description: "{cm:Launch}"; WorkingDir: "{userdocs}"; \
     Flags: postinstall nowait skipifsilent shellexec
 
 [Code]
