@@ -59,8 +59,9 @@ def _job(kind, args):
             job["state"] = "starting"
             try:
                 if kind == "analyze":
+                    options = {k: args[k] for k in ("base", "expected_repo_id") if args.get(k) is not None}
                     report, entry = engine.analyze_repo(args["repo"], weeks=args.get("weeks", 8), progress=say,
-                                                        reuse=not args.get("force"))
+                                                        reuse=not args.get("force"), **options)
                     job["result"] = entry
                 else:
                     report, out = engine.compare(args["base"], args["head"], progress=say)
@@ -137,15 +138,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, [{k: j[k] for k in ("id", "kind", "args", "state", "error")} for j in JOBS.values()])
         m = re.fullmatch(r"/r/([a-z0-9._-]+/[0-9a-f]{12}-[0-9a-f]{12}(?:-vs-[0-9a-f]{7})?)/(index\.html|report\.json|prompt\.md|report\.md)", path)
         if m:
-            fpath = os.path.join(fetch.home(), "reports", m.group(1), m.group(2))
-            if os.path.isfile(fpath):
+            try:
+                fpath = os.path.join(engine.safe_report_dir(m.group(1)), m.group(2))
+            except KeyError:
+                return self._send(404, {"error": "unknown report"})
+            if os.path.isfile(fpath) and not os.path.islink(fpath):
                 ctype = {"html": "text/html", "json": "application/json", "md": "text/markdown"}[m.group(2).rsplit(".", 1)[1]]
                 with open(fpath, "rb") as handle:
                     body = handle.read()
                 # Reopen an existing V2 report with the new export controls.
                 # Render from the stored analysis, never rerun it or overwrite
                 # its original files/provenance. Older formats remain readable.
-                if m.group(2) == "index.html" and b'id="exportHtml"' not in body:
+                if m.group(2) == "index.html" and (b'id="exportHtml"' not in body
+                                                     or b'data-v="operation"' not in body):
                     try:
                         saved = engine.load_report(m.group(1))
                         if (isinstance(saved, dict) and isinstance(saved.get("provenance"), dict)
@@ -173,6 +178,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             return self._send(200, {"cancelled": True}) if cancel(m.group(1)) else self._send(404, {"error": "unknown"})
         try:
+            m = re.fullmatch(r"/api/reports/(.+)/(refresh|delete)", path)
+            if m:
+                report_id, action = m.groups()
+                if not engine.REPORT_ID.fullmatch(report_id):
+                    return self._send(404, {"error": "unknown report"})
+                if action == "refresh":
+                    args = engine.refresh_args(report_id)
+                    job = _job("analyze", args)
+                    return self._send(202, {"job": job["id"]})
+                if not isinstance(body, dict) or body.get("confirm") != report_id:
+                    return self._send(400, {"error": "report deletion confirmation required"})
+                # The engine also serializes with analysis writes for this exact revision.
+                entry = engine._entry(report_id)
+                with _jobs_lock:
+                    for job in JOBS.values():
+                        if job["state"] in ("done", "failed", "cancelled"):
+                            continue
+                        spec = job["args"].get("repo") or job["args"].get("head")
+                        if spec:
+                            owner, name, _ = fetch.parse_spec(spec)
+                            if f"{owner}/{name}".lower() == entry["repo"].lower():
+                                return self._send(409, {"error": "analysis in progress"})
+                engine.delete_report(report_id)
+                return self._send(200, {"deleted": report_id})
             if path == "/api/analyze":
                 fetch.parse_spec(body.get("repo"))
                 weeks = max(0, min(26, int(body.get("weeks", 8))))
@@ -185,6 +214,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(202, {"job": job["id"]})
         except QueueFull as err:
             return self._send(429, {"error": str(err)})
+        except KeyError:
+            return self._send(404, {"error": "unknown report"})
+        except OSError:
+            return self._send(409, {"error": "report unavailable or in use"})
         except (fetch.FetchError, ValueError, TypeError) as err:
             return self._send(400, {"error": str(err)})
         return self._send(404, {"error": "introuvable"})

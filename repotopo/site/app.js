@@ -247,7 +247,7 @@ function prompt(){
 }
 
 /* ---------- routing ---------- */
-const VIEWS=['structure','sante','chemins','liaisons','couches','evolution','code','cartes','activations','prompt-v'];
+const VIEWS=['structure','operation','sante','chemins','liaisons','couches','evolution','code','cartes','activations','prompt-v'];
 document.addEventListener('click',e=>{const b=e.target.closest('[data-paths]');if(b){window.__pathsTo=b.dataset.paths;location.hash='chemins';if(window.pathsTo&&done.paths)window.pathsTo(b.dataset.paths);}
  const d=e.target.closest('[data-diff]');if(d){window.__pathsDiff=1;}});
 if(!(T.maps||[]).length)document.querySelector('nav a[data-v=cartes]').hidden=true;
@@ -255,6 +255,7 @@ if(!(T.snapshots||[]).length)document.querySelector('nav a[data-v=activations]')
 const done={};
 function route(){const v=(location.hash||'#structure').slice(1);const cur=VIEWS.includes(v)?v:'structure';
  VIEWS.forEach(x=>{$('v-'+x).hidden=x!==cur;});document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===cur));
+ if(cur==='operation'&&!done.operation&&window.initOperation){done.operation=1;window.initOperation();}
  if(cur==='code'&&!done.code&&window.initCode){done.code=1;window.initCode(window.__focus);}
  else if(cur==='code'&&window.__focus&&window.codeFocus)window.codeFocus(window.__focus);
  if(cur==='activations'&&!done.act&&window.initR3){done.act=1;window.initR3();}

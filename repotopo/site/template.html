@@ -86,6 +86,9 @@ button.plain{background:none;border:0;padding:2px 0;text-align:left;color:var(--
 .miss article{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--off);border-radius:10px;padding:12px 14px;font-size:14px}
 .miss p{color:var(--mute);margin:0}
 .ok{color:#7ee08f}.bad{color:#ffb3a8}
+#v-operation pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--bg3);padding:10px;border-radius:8px}
+#v-operation figure{margin:0;overflow:hidden}#v-operation img{display:block;width:100%;max-height:380px;object-fit:contain;background:var(--bg3);border:1px solid var(--line);border-radius:8px}
+#v-operation .panel p{white-space:pre-wrap;overflow-wrap:anywhere}
 .banner{background:#3a1f14;border:1px solid #f18a59;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:14px}
 #prompt{width:100%;min-height:60vh;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg3);white-space:pre-wrap}
 #txt{font:15px/1.9 ui-monospace,Menlo,Consolas,monospace;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:10px 12px;word-break:break-all;white-space:pre-wrap}
@@ -106,6 +109,7 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
 <p class="sub" id="subline"></p>
 <div class="top"><nav data-i18n-aria="ui.nav.aria">
  <a href="#structure" data-v="structure" data-i18n="ui.nav.structure"></a>
+ <a href="#operation" data-v="operation" data-i18n="ui.nav.operation"></a>
  <a href="#sante" data-v="sante" data-i18n="ui.nav.health"></a>
  <a href="#chemins" data-v="chemins" data-i18n="ui.nav.paths"></a>
  <a href="#liaisons" data-v="liaisons" data-i18n="ui.nav.links"></a>
@@ -129,6 +133,18 @@ footer{max-width:1280px;margin:30px auto 40px;padding:0 20px;color:var(--mute);f
  <div class="wrap" id="g3wrap"><div id="g3d" role="img" data-i18n-aria="ui.g3.aria"></div><aside class="panel" id="g3info"></aside></div>
 </section>
 
+<section id="v-operation" hidden>
+ <h2 data-i18n="ui.operation.title"></h2>
+ <p class="banner" data-i18n="ui.operation.boundary"></p>
+ <div class="cols" id="opSummary"></div>
+ <h2 data-i18n="ui.operation.entries"></h2>
+ <div class="bar"><input id="opSearch" type="search" data-i18n-ph="ui.search" data-i18n-aria="ui.operation.entries"><span class="mute" id="opCount"></span></div>
+ <div class="lots" id="opEntries"></div>
+ <h2 data-i18n="ui.operation.artifacts"></h2><div class="lots" id="opArtifacts"></div>
+ <h2 data-i18n="ui.operation.screens"></h2><div class="cols" id="opScreens"></div>
+ <h2 data-i18n="ui.operation.examples"></h2><div class="lots" id="opExamples"></div>
+ <h2 data-i18n="ui.operation.receipts"></h2><div class="lots" id="opReceipts"></div>
+</section>
 <section id="v-sante" hidden>
  <div class="figs" id="kpis"></div>
  <div class="cols">

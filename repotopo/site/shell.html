@@ -36,6 +36,11 @@ button:disabled{opacity:.5;cursor:default}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;gap:12px;align-items:center;text-align:left;color:var(--ink);font:inherit;min-height:0}
 .card:hover,.card[aria-current=true]{border-color:#8f7aa8;background:#2d1c33}
+.cardrow{display:flex;gap:4px;align-items:stretch}
+.cardrow .card{flex:1}
+.cardactions{display:grid;gap:4px;align-content:stretch}
+.cardactions button{min-height:0;padding:4px 8px;min-width:40px;font-size:19px;border-radius:8px}
+.cardactions button.danger{color:#ffb3a8}
 .ring{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font:600 17px/1 "Inter Tight",Inter,sans-serif;border:3px solid var(--c);flex:none}
 .card b{display:block;overflow-wrap:anywhere}.card span{color:var(--mute);font-size:13px}
 .sev{display:inline-flex;gap:4px;margin-right:8px}
@@ -87,21 +92,41 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const H={'Content-Type':'application/json','X-Repotopo':'1'};
 const color=s=>s>=75?'var(--ok)':s>=50?'var(--warn)':'var(--bad)';
-let current=null;
+let current=null;const watched=new Set();
 async function post(url,body){const r=await fetch(url,{method:'POST',headers:H,body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;}
 function open(id){current=id;const v=$('view');v.hidden=false;v.src=`/r/${id}/index.html`;document.querySelectorAll('.card').forEach(c=>c.setAttribute('aria-current',c.dataset.id===id));v.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}
 async function cards(){
  const items=await (await fetch('/api/reports')).json();
- if(!items.length)return;
- $('cards').innerHTML=items.map(i=>`<button class="card" data-id="${esc(i.id)}"><span class="ring" style="--c:${color(i.score)}">${i.score}</span><span><b>${esc(i.repo)}</b><span>${esc(i.short)} · ${esc(i.date)}${i.ref?` · ${esc(i.ref)}`:''}</span><br><span><span class="sev">■ ${i.metrics.critique}</span><span class="sev">▲ ${i.metrics.eleve}</span><span class="sev">● ${i.metrics.moyen}</span>${i.metrics.modules} modules</span></span></button>`).join('');
- document.querySelectorAll('.card').forEach(c=>c.onclick=()=>open(c.dataset.id));
+ if(!items.length){$('cards').textContent=L('ui.shell.none');return;}
+ $('cards').innerHTML=items.map(i=>`<div class="cardrow"><button type="button" class="card" data-id="${esc(i.id)}" aria-current="${current===i.id}"><span class="ring" style="--c:${color(i.score)}">${esc(i.score)}</span><span><b>${esc(i.repo)}</b><span>${esc(i.short)} · ${esc(i.date)}${i.ref?` · ${esc(i.ref)}`:''}</span><br><span><span class="sev">■ ${esc(i.metrics.critique)}</span><span class="sev">▲ ${esc(i.metrics.eleve)}</span><span class="sev">● ${esc(i.metrics.moyen)}</span>${esc(i.metrics.modules)} modules</span></span></button><div class="cardactions">
+ <button type="button" class="refresh" title="${esc(L('ui.shell.refresh'))}" aria-label="${esc(L('ui.shell.refresh'))}">↻</button>
+ <button type="button" class="danger remove" title="${esc(L('ui.shell.remove'))}" aria-label="${esc(L('ui.shell.remove'))}">×</button></div></div>`).join('');
+ document.querySelectorAll('.cardrow').forEach((row,n)=>{
+  const item=items[n],card=row.querySelector('.card'),refresh=row.querySelector('.refresh'),remove=row.querySelector('.remove');
+  card.onclick=()=>open(item.id);
+  refresh.onclick=async()=>{
+   refresh.disabled=true;remove.disabled=true;
+   try{const j=await post('/api/reports/'+item.id+'/refresh',{});watch(j.job,item.repo);}
+   catch(err){alert(err.message);}finally{refresh.disabled=false;remove.disabled=false;}
+  };
+  remove.onclick=async()=>{
+   if(!confirm(L('ui.shell.remove_confirm',{repo:item.repo,sha:item.short})))return;
+   refresh.disabled=true;remove.disabled=true;
+   try{
+    await post('/api/reports/'+item.id+'/delete',{confirm:item.id});
+    if(current===item.id){current=null;const v=$('view');v.hidden=true;v.src='about:blank';}
+    await cards();
+   }catch(err){alert(err.message);}finally{refresh.disabled=false;remove.disabled=false;}
+  };
+ });
 }
 function watch(jid,label){
+ if(watched.has(jid))return;watched.add(jid);
  const el=document.createElement('div');el.className='job';el.innerHTML=`<b>${esc(label)}</b><span class="k">${esc(L('ui.job.queued'))}</span><span class="bar"><i></i></span><button type="button" class="cancel">${esc(L('ui.job.cancel'))}</button>`;$('jobs').prepend(el);
  el.querySelector('.cancel').onclick=()=>post('/api/jobs/'+jid+'/cancel',{}).catch(()=>{});
  const tick=async()=>{const j=await (await fetch('/api/jobs/'+jid)).json();el.querySelector('.k').textContent=j.error||(STATE[j.state]?L(STATE[j.state]):j.state);
-  if(j.state==='done'){el.remove();await cards();if(j.result)open(j.result.id);return;}
-  if(j.state==='failed'||j.state==='cancelled'){el.classList.add('err');el.querySelector('.bar').remove();el.querySelector('.cancel').remove();return;}
+  if(j.state==='done'){watched.delete(jid);el.remove();await cards();if(j.result)open(j.result.id);return;}
+  if(j.state==='failed'||j.state==='cancelled'){watched.delete(jid);el.classList.add('err');el.querySelector('.bar').remove();el.querySelector('.cancel').remove();return;}
   setTimeout(tick,1200);};
  tick();
 }

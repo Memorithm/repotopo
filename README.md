@@ -77,6 +77,22 @@ include every detected issue, including accepted issues, regardless of search,
 severity, category, or pagination. Downloads are generated locally in the
 browser; keep private-repository reports private.
 
+### Refresh, remove, and inspect expected operation
+
+In the local report gallery, **↻** runs a fresh analysis of the same repository
+and original reference/history settings (a moving branch updates; a pinned
+commit stays pinned). A changed GitHub repository ID is refused. **×** removes
+only the selected local analysis and its reusable report, after confirmation:
+the GitHub repository, cached Git objects, private profiles and other revisions
+are untouched.
+
+**Operation** shows declared executable entry points, their static module and
+workflow dependencies, README excerpts, documented commands / output examples,
+locally referenced raster screenshots and declared upload-artifact paths.
+Imported exact-revision execution receipts are shown separately. No repository
+code is executed and no preview image is fetched remotely. Refresh a legacy
+report to collect the new documentation preview.
+
 ## MCP server
 
 `.mcp.json` at the root declares the server for Claude Code. Elsewhere:
