@@ -1,9 +1,11 @@
-"""Problèmes détectés, suggestions de correction et suggestions de liaisons
-(où brancher un module ou une couche isolés)."""
+"""Detected problems, fix suggestions and wiring suggestions
+(where to plug in an isolated module or layer)."""
 
 import collections
 import os
 import re
+
+from .i18n import M, render, t as tr
 
 SEVERITIES = ["critique", "élevé", "moyen", "faible", "info"]
 COMMON_WORDS = {"py", "js", "ts", "go", "pkg", "cmd", "internal", "index", "init", "utils", "util", "core", "mod", "lib", "src", "rs", "the", "of", "v1", "v2", "bin", "main", "test", "tests", "and"}
@@ -37,7 +39,7 @@ def import_line(lang, m, items, same=False):
 
 
 def smoke_command(t, crate):
-    """Commande d'essai de fumée, seulement si l'aide est réellement gérée."""
+    """Smoke-test command, suggesting `--help` only when help really exists."""
     lang = crate.get("lang", "rust")
     helps = "--help" in t.get("flags", []) or any(d in crate.get("ext", []) for d in ("clap", "argh", "structopt", "click", "typer", "commander", "yargs", "cobra"))
     if lang == "rust":
@@ -51,20 +53,17 @@ def smoke_command(t, crate):
     if helps:
         return f"`{base} --help`"
     known = ", ".join(f"`{f}`" for f in t.get("flags", [])[:4])
-    return (f"`{base} <arguments valides>` (son aide n'est pas détectée : lire son point d'entrée pour choisir des "
-            f"arguments sûrs{' ; options vues : ' + known if known else ''})")
+    if known:
+        return M("smoke.nohelp_flags", base=base, flags=known)
+    return M("smoke.nohelp", base=base)
 
 
-EVIDENCE = {
-    "statique": "atteignabilité statique (imports, déclarations)",
-    "invocation": "invocation déclarée (un workflow ou un script le lance)",
-    "contribution": "contribution à une décision (mesurée par une carte ou un instantané)",
-    "efficacite": "efficacité indépendante (non mesurée par cet outil)",
-}
+EVIDENCE_KEYS = ("statique", "invocation", "contribution", "efficacite")
+EVIDENCE = {k: tr(f"evidence.{k}") for k in EVIDENCE_KEYS}
 
 
 class Linker:
-    """Propose des points de raccordement pour un module isolé."""
+    """Suggests where an isolated module could be wired in."""
 
     def __init__(self, data, act):
         self.nodes = {n["id"]: n for n in data["nodes"]}
@@ -94,8 +93,8 @@ class Linker:
         mu = self.uses[mid]
         mw = words(m["name"])
         out = []
-        # Un hôte dont le module dépend déjà (même indirectement) créerait un
-        # cycle : on l'écarte.
+        # A host the module already depends on (even indirectly) would create
+        # a cycle: skip it.
         deps, stack = set(), list(mu)
         while stack:
             x = stack.pop()
@@ -111,21 +110,21 @@ class Linker:
                 shared = mu & hu
                 if shared:
                     score += 2.0 * len(shared) / len(mu)
-                    reasons.append(f"utilise déjà {len(shared)} des {len(mu)} modules dont il dépend")
+                    reasons.append(M("reason.shared", n=len(shared), total=len(mu)))
             co = self.co.get((mid, hid), 0)
             if co:
                 score += min(3.0, 1.0 * co)
-                reasons.append(f"modifié avec lui dans {co} commit{'s' if co > 1 else ''}")
+                reasons.append(M("reason.cochange", n=co))
             hname = self.targets[hid]["name"] if hid in self.targets else self.nodes[hid]["name"]
             common = mw & words(hname)
             if common:
                 score += 2.0 * len(common) / max(1, len(mw))
-                reasons.append("nom proche (" + ", ".join(sorted(common)) + ")")
+                reasons.append(M("reason.name", words=", ".join(sorted(common))))
             hcrate = self.targets[hid]["crate"] if hid in self.targets else self.nodes[hid]["crate"]
             if hcrate == m["crate"] and score > 0:
                 score += 0.3
             if hid in self.nodes:
-                score *= 0.7  # un point d'entrée lancé vaut mieux qu'un module intermédiaire
+                score *= 0.7  # a launched entry point beats an intermediate module
             if score >= 0.8:
                 out.append((round(score, 2), hid, reasons))
         out.sort(key=lambda x: (-x[0], x[1]))
@@ -137,9 +136,21 @@ class Linker:
             hcrate = self.targets[hid]["crate"] if hid in self.targets else self.nodes[hid]["crate"]
             items = (fns[:2] + types[:1]) or ["…"]
             code = import_line(lang, m, items, same=(hcrate == m["crate"] and hid in self.nodes))
-            result.append({"host": hid, "label": label, "path": path, "score": score, "reasons": reasons, "code": code,
+            result.append({"host": hid, "label": label, "path": path, "score": score,
+                           "reasons": [render(r) for r in reasons], "reasons_msg": reasons, "code": code,
                            "hypothesis": True})
         return result
+
+
+def make_issue(key, severity, cat, title, detail, fix, path=None, line=None, node=None, links=None, active=0,
+               evidence="statique"):
+    """An issue whose texts are messages (see i18n); English is rendered in place."""
+    msg = {"category": M(f"cat.{cat}"), "title": title, "detail": detail, "fix": fix}
+    issue = {"key": key, "severity": severity, "cat": cat, "path": path, "line": line, "node": node,
+             "links": links or [], "recent": active, "evidence": evidence, "msg": msg}
+    for field, value in msg.items():
+        issue[field] = render(value)
+    return issue
 
 
 def build(data, act, layers_info, config, overlays, root):
@@ -148,55 +159,44 @@ def build(data, act, layers_info, config, overlays, root):
     recent = act["recent"]
     linker = Linker(data, act)
     nodes = {n["id"]: n for n in data["nodes"]}
-
     crates = {c["id"]: c for c in data["crates"]}
 
-    def add(key, severity, category, title, detail, fix, path=None, line=None, node=None, links=None, active=0,
-            evidence="statique"):
-        issue = {
-            "key": key, "severity": severity, "category": category, "title": title, "detail": detail, "fix": fix,
-            "path": path, "line": line, "node": node, "links": links or [], "recent": active, "evidence": evidence,
-        }
-        if key in accepted:
-            issue["accepted"] = accepted[key]
-        issues.append(issue)
+    def add(*args, **kwargs):
+        issues.append(make_issue(*args, **kwargs))
 
-    # 1. Références CI cassées : un job qui passe sans rien tester.
+    # 1. Broken CI references: a job that passes without testing anything.
     for wf in data["workflows"]:
+        wpath = f".github/workflows/{wf['id']}"
         for ref in wf["broken"]:
             kind, name = ref.split(":", 1)
             if wf.get("foreign"):
-                add(f"ci_ref:{wf['id']}:{ref}", "info", "Référence externe",
-                    f"Le workflow {wf['id']} cite un {kind} « {name} » absent de ce dépôt",
-                    "Ce workflow récupère un autre dépôt : la référence le concerne peut-être. Non vérifiable ici.",
-                    "Vérifier dans le dépôt récupéré ; sinon corriger ou supprimer l'étape.",
-                    path=f".github/workflows/{wf['id']}", evidence="invocation")
+                add(f"ci_ref:{wf['id']}:{ref}", "info", "external_ref",
+                    M("issue.ci_ref_foreign.title", wf=wf["id"], kind=kind, name=name),
+                    M("issue.ci_ref_foreign.detail"), M("issue.ci_ref_foreign.fix"),
+                    path=wpath, evidence="invocation")
                 continue
-            add(f"ci_ref:{wf['id']}:{ref}", "critique", "CI cassée",
-                f"Le workflow {wf['id']} lance un {kind} « {name} » qui n'existe pas",
-                "La commande échoue, ou ne lance plus ce qui était prévu.",
-                f"Corriger le nom dans `.github/workflows/{wf['id']}` (cibles proches : voir l'onglet Code) ou supprimer l'étape.",
-                path=f".github/workflows/{wf['id']}", evidence="invocation")
+            add(f"ci_ref:{wf['id']}:{ref}", "critique", "broken_ci",
+                M("issue.ci_ref.title", wf=wf["id"], kind=kind, name=name),
+                M("issue.ci_ref.detail"), M("issue.ci_ref.fix", path=wpath),
+                path=wpath, evidence="invocation")
     for f in data["empty_filters"]:
-        add(f"ci_filter:{f['workflow']}:{f['package']}:{f['filter']}", "critique", "CI cassée",
-            f"`cargo test -p {f['package']} {f['filter']}` ne correspond à aucun test",
-            f"Dans {f['workflow']}, ce filtre ne sélectionne aucun test : le job réussit sans rien exécuter.",
-            "Corriger le filtre pour qu'il désigne un test existant, ou supprimer l'étape.",
+        add(f"ci_filter:{f['workflow']}:{f['package']}:{f['filter']}", "critique", "broken_ci",
+            M("issue.ci_filter.title", package=f["package"], filter=f["filter"]),
+            M("issue.ci_filter.detail", wf=f["workflow"]), M("issue.ci_filter.fix"),
             path=f".github/workflows/{f['workflow']}", line=f["line"])
     for r in data["research"]["missing"]:
         citing = [wf for wf in data["workflows"] if r in wf["research"]]
         if citing and all(wf.get("foreign") for wf in citing):
-            add(f"ci_research:{r}", "info", "Référence externe", f"Fichier de recherche cité mais absent d'ici : {r}",
-                "Seuls des workflows qui récupèrent un autre dépôt le citent.", "Vérifier dans le dépôt récupéré.", path=r)
+            add(f"ci_research:{r}", "info", "external_ref", M("issue.research_foreign.title", path=r),
+                M("issue.research_foreign.detail"), M("issue.ci_ref_foreign.fix"), path=r)
             continue
-        add(f"ci_research:{r}", "critique", "CI cassée", f"Fichier de recherche absent : {r}",
-            "Un workflow compile ce fichier, qui n'existe plus.", "Restaurer le fichier ou retirer l'étape du workflow.", path=r)
+        add(f"ci_research:{r}", "critique", "broken_ci", M("issue.research_missing.title", path=r),
+            M("issue.research_missing.detail"), M("issue.research_missing.fix"), path=r)
     for p in data["missing_products"]:
-        add(f"product:{p}", "critique", "Point d'entrée", f"Point d'entrée produit introuvable : {p}",
-            "Il est déclaré dans le profil du dépôt mais n'existe plus.",
-            "Mettre à jour `product_entries` dans la configuration.")
+        add(f"product:{p}", "critique", "entry_point", M("issue.product.title", name=p),
+            M("issue.product.detail"), M("issue.product.fix"))
 
-    # 2. Modules sans consommateur ou isolés.
+    # 2. Modules without consumers, or isolated.
     for n in data["nodes"]:
         st, nid = n["status"], n["id"]
         act_n = recent.get(nid, 0)
@@ -204,43 +204,35 @@ def build(data, act, layers_info, config, overlays, root):
         if st == "orphelin":
             links = linker.suggest(nid)
             if n.get("facade"):
-                add(f"facade:{nid}", "info", "Façade", f"{nid} est une façade de réexport ({n['loc']} lignes)",
-                    "Il ne fait que réexporter d'autres éléments : sans consommateur interne, il sert peut-être "
-                    "une compatibilité externe (API publique, anciens chemins).",
-                    "Vérifier les consommateurs hors dépôt avant toute décision ; la documenter comme compatibilité ou l'accepter dans le profil.",
-                    path=n["path"], node=nid, active=act_n)
+                add(f"facade:{nid}", "info", "facade", M("issue.facade.title", id=nid, loc=n["loc"]),
+                    M("issue.facade.detail"), M("issue.facade.fix"), path=n["path"], node=nid, active=act_n)
                 continue
-            fix = ("Avant toute décision, chercher la raison de son existence (historique git, doc, consommateurs hors dépôt). "
-                   "S'il est voulu, le brancher à un point d'entrée (liaisons proposées : hypothèses à vérifier) ; "
-                   f"s'il est abandonné, le documenter puis le retirer (déclaré dans `{crate_lib or n['path']}`"
-                   + (f", ligne {n['decl_line']}" if n.get("decl_line") else "") + f" ; {n['files']} fichier(s), {n['loc']} lignes).")
-            add(f"orphelin:{nid}", "élevé", "Module orphelin", f"{nid} n'a aucun consommateur",
-                f"Ni module, ni exécutable, ni test du dépôt ne l'utilise ({n['loc']} lignes).", fix,
-                path=n["path"], node=nid, links=links, active=act_n)
+            where = crate_lib or n["path"]
+            fix = (M("issue.orphan.fix_line", where=where, line=n["decl_line"], files=n["files"], loc=n["loc"])
+                   if n.get("decl_line") else M("issue.orphan.fix", where=where, files=n["files"], loc=n["loc"]))
+            add(f"orphelin:{nid}", "élevé", "orphan_module", M("issue.orphan.title", id=nid),
+                M("issue.orphan.detail", loc=n["loc"]), fix, path=n["path"], node=nid, links=links, active=act_n)
         elif st in ("test_seul", "test_ci", "lib_seul"):
             links = linker.suggest(nid)
-            who = "des tests" if st != "lib_seul" else "des modules eux-mêmes non atteints"
             sev = "élevé" if act_n else "moyen"
-            fix = ("Ajouter un point d'entrée lancé qui l'utilise (exécutable appelé par un workflow), avec un test "
-                   "chemin désactivé/activé ; sinon le déclarer banc d'essai dans le profil (`accepted`).")
-            add(f"ilot:{nid}", sev, "Îlot non raccordé" if st != "lib_seul" else "Module non atteint",
-                f"{nid} n'est atteint que par {who}",
-                (f"Modifié {act_n} fois ces {act['days']} derniers jours sans raccord au modèle. " if act_n else "")
-                + f"Consommateurs : {', '.join((n['in_test'] or n['in_lib'] + n['in_x'])[:4]) or 'tests unitaires'}.",
-                fix, path=n["path"], node=nid, links=links, active=act_n)
+            users = ", ".join((n["in_test"] or n["in_lib"] + n["in_x"])[:4])
+            consumers = M("issue.island.consumers", users=users) if users else M("issue.island.consumers_unit")
+            detail = [M("issue.island.recent", n=act_n, days=act["days"]), consumers] if act_n else consumers
+            add(f"ilot:{nid}", sev, "unwired_island" if st != "lib_seul" else "unreached_module",
+                M("issue.island.title_tests" if st != "lib_seul" else "issue.island.title_dead", id=nid),
+                detail, M("issue.island.fix"), path=n["path"], node=nid, links=links, active=act_n)
         if n["loc"] > config.get("giant_module_loc", 8000):
-            add(f"geant:{nid}", "faible", "Module géant", f"{nid} : {n['loc']} lignes",
-                "Un module de cette taille concentre plusieurs responsabilités et ralentit la compilation.",
-                "Le découper par responsabilité en sous-modules.", path=n["path"], node=nid, active=act_n)
+            add(f"geant:{nid}", "faible", "giant_module", M("issue.giant.title", id=nid, loc=n["loc"]),
+                M("issue.giant.detail"), M("issue.giant.fix"), path=n["path"], node=nid, active=act_n)
 
-    # 3. Bins et exemples jamais lancés.
+    # 3. Binaries and examples never launched.
     for t in data["targets"]:
         if t["kind"] in ("bin", "example") and t["status"] == "jamais_lance":
             cmd = smoke_command(t, crates.get(t["crate"], {}))
             script = t["crate"].startswith("py:")
-            add(f"jamais_lance:{t['id']}", "info" if script else "faible", "Script jamais lancé" if script else "Jamais lancé", f"{t['kind']} {t['name']} ({t['crate']}) n'est lancé par aucun workflow",
-                "Aucun workflow connu (ni lanceur externe déclaré dans le profil) ne l'exécute : il peut casser sans que personne ne le voie.",
-                f"Ajouter un essai de fumée dans un workflow, par exemple {cmd}, ou documenter pourquoi il reste manuel.",
+            add(f"jamais_lance:{t['id']}", "info" if script else "faible", "never_run_script" if script else "never_run",
+                M("issue.never_run.title", kind=t["kind"], name=t["name"], crate=t["crate"]),
+                M("issue.never_run.detail"), M("issue.never_run.fix", cmd=cmd),
                 path=t["path"], node=t["id"], active=recent.get(t["id"], 0), evidence="invocation")
 
     # 4. Cycles.
@@ -248,36 +240,34 @@ def build(data, act, layers_info, config, overlays, root):
     for comp in data["sccs"]:
         inner = sorted(((edge_n[(a, b)], a, b) for a in comp for b in comp if (a, b) in edge_n))
         weakest = inner[0] if inner else None
-        add("cycle:" + "|".join(comp), "moyen", "Cycle", "Dépendance circulaire : " + " ⇄ ".join(c.split("::")[-1] for c in comp),
-            f"{len(comp)} modules dépendent les uns des autres ({comp[0].split('::')[0]}).",
-            (f"Couper la dépendance la plus faible : {weakest[1]} → {weakest[2]} ({weakest[0]} référence(s)), "
-             "en déplaçant les éléments partagés dans un module commun.") if weakest else "Extraire les éléments partagés.",
+        add("cycle:" + "|".join(comp), "moyen", "cycle",
+            M("issue.cycle.title", names=" ⇄ ".join(c.split("::")[-1] for c in comp)),
+            M("issue.cycle.detail", n=len(comp), crate=comp[0].split("::")[0]),
+            M("issue.cycle.fix", a=weakest[1], b=weakest[2], n=weakest[0]) if weakest else M("issue.cycle.fix_any"),
             path=nodes[comp[0]]["path"], node=comp[0])
 
-    # 5. Dépendances déclarées mais inutilisées.
+    # 5. Declared but unused dependencies.
     for c in data["crates"]:
         for dep in c["deps_unused"]:
-            add(f"dep:{c['id']}:{dep}", "faible", "Dépendance inutile", f"{c['id']} déclare {dep} sans l'utiliser",
-                "Aucun `use` ni chemin ne la référence.", f"Retirer `{dep}` de `{c['manifest']}`.", path=c["manifest"])
+            add(f"dep:{c['id']}:{dep}", "faible", "unused_dep", M("issue.dep.title", crate=c["id"], dep=dep),
+                M("issue.dep.detail"), M("issue.dep.fix", dep=dep, manifest=c["manifest"]), path=c["manifest"])
         for dep in c["deps_test_only"]:
-            add(f"dep_test:{c['id']}:{dep}", "moyen", "Dépendance de test seulement",
-                f"{c['id']} dépend de {dep}, mais seuls ses tests ou exemples l'utilisent",
-                f"Le code de `src/` n'appelle jamais {dep} : la liaison annoncée par Cargo.toml n'existe que dans les tests.",
-                f"Brancher {dep} dans le code de {c['id']} si la liaison est voulue, sinon la passer en `[dev-dependencies]` dans `{c['manifest']}`.",
-                path=c["manifest"])
+            add(f"dep_test:{c['id']}:{dep}", "moyen", "test_only_dep",
+                M("issue.dep_test.title", crate=c["id"], dep=dep), M("issue.dep_test.detail", dep=dep),
+                M("issue.dep_test.fix", crate=c["id"], dep=dep, manifest=c["manifest"]), path=c["manifest"])
 
-    # 6. Documents qui citent des fichiers disparus.
+    # 6. Documents citing files that are gone.
     for d in data["docs"]:
         missing = [p for p in d["cited"]
                    if os.path.isdir(os.path.join(root, p.split("/")[0]))
                    and not os.path.exists(os.path.join(root, p))
                    and not os.path.exists(os.path.join(root, os.path.dirname(d["path"]), p))]
         if missing:
-            add(f"doc:{d['path']}", "faible", "Doc périmée", f"{d['path']} cite {len(missing)} fichier(s) disparu(s)",
-                "Chemins introuvables : " + ", ".join(missing[:5]) + ("…" if len(missing) > 5 else ""),
-                "Mettre à jour les chemins ou marquer le document comme historique.", path=d["path"])
+            add(f"doc:{d['path']}", "faible", "stale_doc", M("issue.doc.title", path=d["path"], n=len(missing)),
+                M("issue.doc.detail", paths=", ".join(missing[:5]) + ("…" if len(missing) > 5 else "")),
+                M("issue.doc.fix"), path=d["path"])
 
-    # 7. Couches non raccordées.
+    # 7. Layers that are not wired in.
     for layer in layers_info["layers"]:
         mods = [c for c in layer["code"] if c in nodes]
         isolated = [c for c in mods if nodes[c]["status"] in ("test_ci", "test_seul", "lib_seul", "orphelin")]
@@ -286,78 +276,73 @@ def build(data, act, layers_info, config, overlays, root):
             for c in isolated[:2]:
                 links += linker.suggest(c, k=1)
             sev = "élevé" if layer["recent"] else "moyen"
-            add(f"couche:{layer['id']}", sev, "Couche non raccordée", f"Couche {layer['id']} : code présent, aucun chemin vers le modèle",
-                f"Code : {', '.join(layer['code'][:4])}. État : {'tests seulement' if layer['state'] == 'tests' else 'non atteint'}.",
-                "La raccorder à un point d'entrée lancé (voir les liaisons proposées) ou la clore comme rejetée dans sa doc.",
-                path=nodes[mods[0]]["path"] if mods else None, node=mods[0] if mods else None, links=links, active=layer["recent"])
+            add(f"couche:{layer['id']}", sev, "unwired_layer", M("issue.layer.title", id=layer["id"]),
+                M("issue.layer.detail", code=", ".join(layer["code"][:4]),
+                  state=M("issue.layer.state_tests" if layer["state"] == "tests" else "issue.layer.state_unreached")),
+                M("issue.layer.fix"), path=nodes[mods[0]]["path"] if mods else None,
+                node=mods[0] if mods else None, links=links, active=layer["recent"])
 
-    # 8. Couches détaillées (cartes déclarées, instantanés) devenues fausses.
+    # 8. Detailed layers (declared maps, snapshots) that became false.
     issues += overlays.get("issues", [])
+
+    if data["research"]["unreferenced"]:
+        add("recherche:non_referencee", "info", "research",
+            M("issue.research_unref.title", n=len(data["research"]["unreferenced"])),
+            M("issue.research_unref.detail"), M("issue.research_unref.fix"))
+
     for i in issues:
         if i["key"] in accepted:
             i["accepted"] = accepted[i["key"]]
-
-    if data["research"]["unreferenced"]:
-        add("recherche:non_referencee", "info", "Recherche", f"{len(data['research']['unreferenced'])} fichiers de `research/` ne sont compilés par aucun workflow",
-            "Ils ne sont vérifiés par rien.", "Les compiler dans un workflow ou les archiver.")
-
     order = {s: i for i, s in enumerate(SEVERITIES)}
-    issues.sort(key=lambda i: (bool(i.get("accepted")), order[i["severity"]], -i["recent"], i["category"], i["key"]))
+    issues.sort(key=lambda i: (bool(i.get("accepted")), order[i["severity"]], -i["recent"], i.get("cat", ""), i["key"]))
     return issues
 
 
-def global_prompt(head, issues, diff, layers_info, repo, rules=None):
-    """Un seul prompt, prêt à coller dans un agent de code, qui décrit le
-    travail de raccordement à faire."""
-    live = [i for i in issues if not i.get("accepted")]
+def global_prompt(head, issues, diff, layers_info, repo, rules=None, lang="en"):
+    """A single prompt, ready to paste into a coding agent, describing the
+    wiring work to do."""
+    from .i18n import localize_issue
+
+    def L(i):
+        return localize_issue(i, lang)
+
+    def T(key, **p):
+        return tr(key, lang, **p)
+
+    live = [L(i) for i in issues if not i.get("accepted")]
     by = collections.defaultdict(list)
     for i in live:
         by[i["severity"]].append(i)
-    lines = [
-        f"Tu travailles sur le dépôt {repo}, commit {head['short']} ({head['date']}).",
-        "Lis d'abord les consignes du dépôt (AGENTS.md, CLAUDE.md, CONTRIBUTING) et respecte-les. Chaque raccord "
-        "ajoute un test qui exerce le nouveau chemin, et passe les vérifications locales (format, lint, tests).",
-    ]
+    lines = [T("prompt.intro", repo=repo, short=head["short"], date=head["date"]), T("prompt.rules")]
     if rules:
         lines.append(rules)
-    lines += [
-        "",
-        "Objectif : corriger les manques de connexion relevés par l'analyse topologique statique. Les liaisons "
-        "proposées sont des hypothèses (noms, dépendances communes, co-modifications) : vérifie-les dans le code "
-        "avant d'agir, et ne supprime rien sans avoir établi qu'il est abandonné. Travaille par lots, une PR par lot :",
-        "",
-    ]
+    lines += ["", T("prompt.goal"), ""]
     if diff and diff.get("new"):
-        lines.append("Lot 0 — régressions introduites depuis la révision de base :")
+        lines.append(T("prompt.lot0"))
         for i in diff["new"][:12]:
+            i = L(i)
             lines.append(f"- {i['title']}. {i['fix']}")
         lines.append("")
-    sections = [
-        ("critique", "Lot 1 — CI qui passe sans rien vérifier"),
-        ("élevé", "Lot 2 — modules orphelins, travail récent non raccordé, cartes devenues fausses"),
-        ("moyen", "Lot 3 — îlots atteints seulement par des tests, couches non raccordées, cycles"),
-    ]
-    for sev, title in sections:
+    sections = [("critique", "prompt.lot1"), ("élevé", "prompt.lot2"), ("moyen", "prompt.lot3")]
+    for sev, key in sections:
         if not by[sev]:
             continue
-        lines.append(title + " :")
+        lines.append(T(key))
         for i in by[sev][:25]:
-            where = f" (`{i['path']}`" + (f" ligne {i['line']}" if i.get("line") else "") + ")" if i.get("path") else ""
+            where = ""
+            if i.get("path"):
+                where = f" (`{i['path']}`" + (T("prompt.line", line=i["line"]) if i.get("line") else "") + ")"
             lines.append(f"- {i['title']}{where}. {i['fix']}")
             for link in i["links"][:1]:
-                lines.append(f"  Hypothèse de raccord : {link['label']} (`{link['path']}`) — {'; '.join(link['reasons'])}. Point de départ : `{link['code']}`")
+                lines.append(T("prompt.hypothesis", label=link["label"], path=link["path"],
+                               reasons="; ".join(link["reasons"]), code=link["code"]))
         if len(by[sev]) > 25:
-            lines.append(f"- … et {len(by[sev]) - 25} autres de même gravité (voir le rapport).")
+            lines.append(T("prompt.more", n=len(by[sev]) - 25))
         lines.append("")
     low = by["faible"]
     if low:
         cats = collections.Counter(i["category"] for i in low)
-        lines.append("Lot 4 — hygiène (faible gravité) : " + ", ".join(f"{n} × {c}" for c, n in cats.most_common()) + ". "
-                     "Pour un exécutable jamais lancé, n'ajoute un essai `--help` que si son aide existe ; sinon choisis des arguments sûrs en lisant son point d'entrée.")
+        lines.append(T("prompt.lot4", cats=", ".join(f"{n} × {c}" for c, n in cats.most_common())))
         lines.append("")
-    lines += [
-        "Quand un élément doit rester tel quel (banc d'essai volontaire, archive, façade de compatibilité), ajoute sa clé "
-        "avec une raison dans `accepted` du profil du dépôt au lieu de le corriger.",
-        "À la fin de chaque lot, relance l'analyse et vérifie que les éléments traités ont disparu sans en créer de nouveaux.",
-    ]
+    lines += [T("prompt.accepted"), T("prompt.end")]
     return "\n".join(lines)

@@ -1,16 +1,16 @@
-"""Extraction statique pour Python, JavaScript/TypeScript et Go.
+"""Static extraction for Python, JavaScript/TypeScript and Go.
 
-Produit le même dictionnaire brut que `rust.py` : des « paquets » (clé
-`crates`, pour garder un seul schéma), leurs modules, les cibles (exécutables
-et tests) et les liens d'import. Rien n'est exécuté : Python est lu avec `ast`,
-JS/TS et Go avec des expressions régulières bornées.
+Produces the same raw dictionary as `rust.py`: "packages" (key
+`crates`, to keep a single schema), their modules, the targets (executables
+and tests) and the import links. Nothing is executed: Python is read with `ast`,
+JS/TS and Go with bounded regular expressions.
 
-Correspondances :
-* Python : un paquet = un dossier racine avec `__init__.py` (ou les scripts
-  d'un même dossier) ; un module = un sous-module de premier niveau.
-* JS/TS : un paquet = un `package.json` ; un module = premier élément sous
-  `src/` (ou sous la racine du paquet).
-* Go : un paquet = un `go.mod` ; un module = un dossier de paquet Go.
+Mapping:
+* Python: a package = a root folder with `__init__.py` (or the scripts
+  of the same folder); a module = a top-level submodule.
+* JS/TS: a package = a `package.json`; a module = the first element under
+  `src/` (or under the package root).
+* Go: a package = a `go.mod`; a module = a Go package folder.
 """
 
 import ast
@@ -61,7 +61,7 @@ def _py_items(tree):
 
 
 def _py_imports(tree, dotted, is_pkg):
-    """Noms absolus importés par un fichier (imports relatifs résolus)."""
+    """Absolute names imported by a file (relative imports resolved)."""
     out = []
     base = dotted.split(".") if dotted else []
     if not is_pkg and base:
@@ -95,7 +95,7 @@ def python(root, files):
     if not py:
         return None
     pkg_dirs = {os.path.dirname(f) for f in py if os.path.basename(f) == "__init__.py"}
-    # Un paquet à la racine du dépôt (dossier "") englobe tous les autres.
+    # A package at the repository root (folder "") encompasses all the others.
     tops = [""] if "" in pkg_dirs else sorted(d for d in pkg_dirs if os.path.dirname(d) not in pkg_dirs)
     crates, targets, index = {}, [], {}
     parsed = {}
@@ -139,7 +139,7 @@ def python(root, files):
                 sub = sub[: -len(".__init__")]
             index[f"{prefix}.{sub}"] = (name, mname)
             if top == "":
-                index.setdefault(sub, (name, mname))  # imports absolus depuis la racine
+                index.setdefault(sub, (name, mname))  # absolute imports from the root
         index[prefix] = (name, None)
         init = parsed.get(_join(top, "__init__.py"))
         if init and init[1]:
@@ -148,7 +148,7 @@ def python(root, files):
                 if hit and hit[0] == name and hit[1] in crate["mods"]:
                     crate["mods"][hit[1]]["reexported"] = True
 
-    # Scripts hors paquet : un paquet par dossier, une cible par script.
+    # Scripts outside a package: one package per folder, one target per script.
     loose = collections.defaultdict(list)
     for f in py:
         if owner_of(f, tops) is None:
@@ -227,7 +227,7 @@ def python(root, files):
                         "loc": _loc(text), "flags": sorted(set(re.findall(r"[\"'](--[a-z][a-z0-9-]{2,})[\"']", text))) if not is_test else [],
                         "uses": uses, "lang": "python", "launch": [f, "python -m " + dotted.removesuffix(".__main__")]})
 
-    # Points d'entrée déclarés dans pyproject.toml.
+    # Entry points declared in pyproject.toml.
     for f in files:
         if os.path.basename(f) != "pyproject.toml":
             continue
@@ -266,7 +266,7 @@ def owner_of(f, tops):
 
 
 def _loose_name(d, root):
-    """Scripts hors paquet : regroupés par dossier de premier niveau."""
+    """Scripts outside a package: grouped by top-level folder."""
     return "py:" + (d.split("/")[0] if d else ".")
 
 
@@ -513,7 +513,7 @@ def golang(root, files):
                 hit = resolve(imp)
                 if hit:
                     u[hit[0]].add(hit[1])
-            name = os.path.basename(pdir) or "(racine)"  # ne peut pas valoir le nom d'un dossier cmd/root
+            name = os.path.basename(pdir) or "(racine)"  # cannot equal the name of a cmd/root folder
             targets.append({"crate": mpath, "kind": "bin", "name": name, "path": fs[0], "files": sorted(fs),
                             "loc": _loc(texts), "flags": sorted(set(re.findall(r'flag\.\w+\("([a-z][\w-]+)"', texts))),
                             "uses": {c: sorted(m) for c, m in u.items()}, "lang": "go", "launch": ["./" + pdir, pdir]})

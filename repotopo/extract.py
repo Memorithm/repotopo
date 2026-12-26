@@ -1,5 +1,5 @@
-"""Point d'entrée de l'extraction : combine les extracteurs par langage en un
-seul dictionnaire brut (schéma de `rust.py`)."""
+"""Entry point of extraction: combines the per-language extractors into one
+raw dictionary (schema of `rust.py`)."""
 
 import os
 import re
@@ -28,7 +28,7 @@ def _workflow_meta(text):
         "push": bool(re.search(r"^\s*push\s*:", text, re.M)),
         "schedule": bool(re.search(r"^\s*schedule\s*:", text, re.M)),
         "selfhosted": "self-hosted" in text,
-        # Un workflow qui récupère un autre dépôt peut citer ses chemins à lui.
+        # A workflow that fetches another repository may cite that repository's own paths.
         "foreign": bool(re.search(r"^\s*repository:\s*\S|\bgit clone\b|\bgh repo clone\b|https://github\.com/[\w.-]+/[\w.-]+\.git", text, re.M)),
         "scripts": sorted(set(re.findall(r"(?<![\w/.-])((?:\./)?[\w.-]+(?:/[\w.-]+)*\.(?:sh|py|js|mjs|ts))\b", text))),
     }
@@ -39,8 +39,8 @@ PYMOD = re.compile(r"python[\d.]* -m ([\w.]+)")
 
 
 def _launch_index(targets):
-    """Chaînes de lancement connues -> cibles. La recherche se fait par jetons
-    (dictionnaire), pas par une alternance géante (trop lente)."""
+    """Known launch strings -> targets. Lookup is done by tokens
+    (dictionary), not by one giant alternation (too slow)."""
     by = {}
     for t in targets:
         for s in t.get("launch", []):
@@ -67,8 +67,8 @@ IGNORABLE = re.compile(r"^\s*(?:$|//|#|/\*|\*|\"\"\"|'''|__all__|package\s|[})\]
 
 
 def mark_facades(root, raw, max_loc=8):
-    """Un module court dont toutes les lignes utiles réexportent est une façade
-    (compatibilité), pas du code mort."""
+    """A short module whose useful lines all re-export is a facade
+    (for compatibility), not dead code."""
     for crate in raw["crates"].values():
         for mod in crate["mods"].values():
             if mod["loc"] > max_loc or not mod.get("all_files"):
@@ -85,9 +85,9 @@ def extract(root, max_files=None):
     if os.path.exists(os.path.join(root, "Cargo.toml")):
         try:
             got = rust.extract(root)
-        except Exception as err:  # noqa: BLE001 - un manifeste illisible ne bloque pas les autres langages
+        except Exception as err:  # noqa: BLE001 - an unreadable manifest does not block other languages
             got = None
-            raw.setdefault("warnings", []).append(f"Rust ignoré : {err}")
+            raw.setdefault("warnings", []).append(f"Rust skipped: {err}")
         if got:
             for key in ("crates", "targets", "workflows", "scripts", "test_names", "research_files", "docs"):
                 raw[key] = got[key]
@@ -115,7 +115,7 @@ def extract(root, max_files=None):
         poly_targets += got["targets"]
         raw["languages"][lang] = len(got["crates"])
 
-    # Workflows pour les cibles non Rust (et métadonnées si Rust absent).
+    # Workflows for non-Rust targets (and metadata if Rust is absent).
     by = _launch_index(poly_targets)
     langs = {c["lang"] for c in raw["crates"].values()}
     wdir = os.path.join(root, ".github", "workflows")

@@ -1,4 +1,4 @@
-"""Tests de repotopo (bibliothèque standard seulement).
+"""repotopo tests (standard library only).
 
     python3 -m unittest discover -s tests -v
 """
@@ -18,7 +18,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from repotopo import analyze, cargo_lite, engine, extract, fetch, history, issues, mcp, overlays, rust, server  # noqa: E402
+from repotopo import analyze, cargo_lite, i18n, engine, extract, fetch, history, issues, mcp, overlays, rust, server  # noqa: E402
 
 
 def write(root, files):
@@ -236,7 +236,7 @@ class TwoCommits(unittest.TestCase):
                          "crates/libx/src/newdead.rs": "pub fn nd() {}\n"})
             git(root, "add", "-A")
             git(root, "commit", "-qm", "head (#7)")
-            # La copie de travail sale ne doit pas compter : seule la révision exacte est lue.
+            # A dirty working copy must not count: only the exact revision is read.
             write(root, {"crates/libx/src/uncommitted.rs": "pub fn u() {}\n"})
             os.environ["REPOTOPO_PROFILES"] = os.path.join(root, "no-profiles")
             report = engine.analyze_gitdir(root, "acme/demo", "HEAD", weeks=0)
@@ -295,7 +295,7 @@ class Snapshots(unittest.TestCase):
                 json.dump({"title": "t", "provenance": {"sources": {"src/a.py": digest, "src/gone.py": digest}}}, handle)
             ov = overlays.load(root, prof, {"nodes": [], "targets": []})
             self.assertEqual(sorted(ov["snapshots"][0]["changed_sources"]), ["src/a.py", "src/gone.py"])
-            self.assertEqual(ov["issues"][0]["category"], "Instantané périmé")
+            self.assertEqual(ov["issues"][0]["cat"], "stale_snapshot")
 
 
 class Specs(unittest.TestCase):
@@ -317,7 +317,7 @@ class Specs(unittest.TestCase):
 class Smoke(unittest.TestCase):
     def test_help_only_when_supported(self):
         t = {"crate": "c", "kind": "bin", "name": "probe", "path": "src/bin/probe.rs", "flags": ["--uniform", "--q4"]}
-        self.assertNotIn("--help`", issues.smoke_command(t, {"lang": "rust", "ext": []}))
+        self.assertNotIn("--help`", i18n.render(issues.smoke_command(t, {"lang": "rust", "ext": []})))
         self.assertIn("--help", issues.smoke_command(t, {"lang": "rust", "ext": ["clap"]}))
 
     def test_links_are_hypotheses(self):
@@ -327,6 +327,42 @@ class Smoke(unittest.TestCase):
         act = {"cochange": collections.Counter({("bin:c:m_tool", "c::m"): 2})}
         links = issues.Linker(data, act).suggest("c::m")
         self.assertTrue(links and links[0]["hypothesis"])
+
+
+class I18n(unittest.TestCase):
+    TOKEN = __import__("re").compile(r"\{(\w+)")
+
+    def test_catalogs_have_the_same_keys_and_placeholders(self):
+        en = i18n.catalog("en")
+        for lang in i18n.LANGS:
+            cat = i18n.catalog(lang)
+            self.assertEqual(set(cat), set(en), lang)
+            for key, value in en.items():
+                self.assertEqual(set(self.TOKEN.findall(cat[key])), set(self.TOKEN.findall(value)), (lang, key))
+                self.assertEqual(cat[key].count("<code>"), value.count("<code>"), (lang, key))
+
+    def test_render_plurals_and_nested_messages(self):
+        msg = i18n.M("issue.doc.title", path="a.md", n=1)
+        self.assertEqual(i18n.render(msg), "a.md cites 1 missing file")
+        self.assertEqual(i18n.render(i18n.M("issue.doc.title", path="a.md", n=3), "fr"), "a.md cite 3 fichiers disparus")
+        nested = i18n.M("issue.never_run.fix", cmd=i18n.M("smoke.nohelp", base="x"))
+        self.assertIn("<valid arguments>", i18n.render(nested))
+        self.assertIn("<arguments valides>", i18n.render(nested, "fr"))
+
+    def test_issues_keep_messages_and_localize(self):
+        issue = issues.make_issue("orphelin:c::m", "élevé", "orphan_module", i18n.M("issue.orphan.title", id="c::m"),
+                                  i18n.M("issue.orphan.detail", loc=12), i18n.M("issue.orphan.fix", where="lib.rs", files=1, loc=12))
+        self.assertEqual(issue["title"], "c::m has no consumer")
+        self.assertEqual(issue["category"], "Orphan module")
+        fr = i18n.localize_issue(issue, "fr")
+        self.assertEqual(fr["title"], "c::m n'a aucun consommateur")
+        self.assertEqual(fr["category"], "Module orphelin")
+        self.assertEqual(issue["title"], "c::m has no consumer")
+        for lang in ("ja", "ko"):
+            self.assertIn("c::m", i18n.localize_issue(issue, lang)["title"])
+        head = {"short": "abc1234", "date": "2026-12-26"}
+        self.assertIn("You are working on", issues.global_prompt(head, [issue], None, {}, "o/r"))
+        self.assertIn("Tu travailles sur", issues.global_prompt(head, [issue], None, {}, "o/r", lang="fr"))
 
 
 class Interfaces(unittest.TestCase):

@@ -1,13 +1,13 @@
-"""Recensement automatique des couches d'un dépôt (familles nommées par un
-préfixe et un numéro : A27, R3, NIR-02, V2…) à partir des noms : drapeaux de ligne de commande, fichiers
-de code, documents et workflows. Aucune liste figée : une nouvelle couche
-apparaît dès qu'un nom la porte."""
+"""Automatic inventory of a repository's layers (families named by a
+prefix and a number: A27, R3, NIR-02, V2…) inferred from names: command-line flags, files
+of code, documents and workflows. No fixed list: a new layer
+appears as soon as a name carries it."""
 
 import collections
 import os
 import re
 
-# Préfixes qui désignent des unités, formats ou versions, pas des couches.
+# Prefixes that denote units, formats or versions, not layers.
 STOP = {
     "f", "u", "i", "v", "x", "q", "k", "w", "b", "l", "n", "m", "t", "s", "o", "y", "z", "j",
     "sha", "utf", "bf", "fp", "md", "int", "uint", "arm", "win", "py", "gpt", "qwen", "llama", "mxfp",

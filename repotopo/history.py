@@ -1,5 +1,5 @@
-"""Git : activité récente, co-modifications, échantillons d'historique et
-différence entre deux révisions."""
+"""Git: recent activity, co-modifications, history samples and
+diff between two revisions."""
 
 import collections
 import datetime
@@ -24,7 +24,7 @@ def commit_info(root, rev="HEAD"):
 
 
 def log_files(root, rev="HEAD", limit=3000):
-    """Liste des commits (premier parent) avec leurs fichiers."""
+    """List of commits (first parent) with their files."""
     try:
         out = git(root, "log", "--first-parent", f"-n{limit}", "--format=@%H\x1f%cs\x1f%s", "--name-only", rev)
     except (OSError, subprocess.CalledProcessError):
@@ -41,8 +41,8 @@ def log_files(root, rev="HEAD", limit=3000):
 
 
 def activity(commits, idx, node_of, days=30, today=None):
-    """Commits récents par nœud, date de dernière modification et
-    co-modifications entre nœuds (pour proposer des liaisons)."""
+    """Recent commits per node, last modification date and
+    co-modifications between nodes (to suggest links)."""
     today = today or (datetime.date.fromisoformat(commits[0]["date"]) if commits else datetime.date.today())
     since = (today - datetime.timedelta(days=days)).isoformat()
     recent = collections.Counter()
@@ -52,8 +52,8 @@ def activity(commits, idx, node_of, days=30, today=None):
         touched = {n for n in (node_of(f, idx) for f in c["files"]) if n}
         for n in touched:
             last.setdefault(n, c["date"])
-            # Un commit de masse (formatage, renommage) ne dit rien du travail
-            # en cours sur un module.
+            # A mass commit (formatting, renaming) says nothing about the work
+            # in progress on a module.
             if c["date"] >= since and len(touched) <= 40:
                 recent[n] += 1
         if 1 < len(touched) <= 25:
@@ -65,8 +65,8 @@ def activity(commits, idx, node_of, days=30, today=None):
 
 
 def sample_revisions(commits, weeks):
-    """Un commit par semaine (le dernier de chaque semaine), du plus ancien au
-    plus récent, sans la tête."""
+    """One commit per week (the last of each week), from oldest to
+    newest, excluding the head."""
     if not commits:
         return []
     head_date = datetime.date.fromisoformat(commits[0]["date"])
@@ -93,16 +93,16 @@ MAX_SECONDS = 300
 
 
 def resolve(root, rev):
-    """SHA exact d'une révision (refuse les options déguisées en révision)."""
+    """Exact SHA of a revision (rejects options disguised as revisions)."""
     if not rev or rev.startswith("-"):
-        raise ValueError(f"révision invalide : {rev!r}")
+        raise ValueError(f"invalid revision: {rev!r}")
     return git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").strip()
 
 
 def safe_extract(fileobj, dest, deadline=None, max_members=MAX_MEMBERS, max_bytes=MAX_BYTES):
-    """Extrait une archive tar en flux dans `dest`. Ignore liens et fichiers
-    spéciaux ; refuse chemins absolus ou remontants ; borne le nombre
-    d'entrées, les octets et la durée."""
+    """Stream-extract a tar archive into `dest`. Ignores links and
+    special files; rejects absolute or parent-relative paths; caps the number
+    of entries, the bytes and the duration."""
     deadline = deadline or (time.monotonic() + MAX_SECONDS)
     real = os.path.realpath(dest)
     members = total = 0
@@ -110,17 +110,17 @@ def safe_extract(fileobj, dest, deadline=None, max_members=MAX_MEMBERS, max_byte
         for m in tar:
             members += 1
             if members > max_members:
-                raise UnsafeArchive(f"plus de {max_members} entrées")
+                raise UnsafeArchive(f"more than {max_members} entries")
             if time.monotonic() > deadline:
-                raise UnsafeArchive("durée d'extraction dépassée")
+                raise UnsafeArchive("extraction took too long")
             name = m.name
             if name.startswith("/") or ".." in name.replace("\\", "/").split("/"):
-                raise UnsafeArchive(f"chemin refusé : {name}")
+                raise UnsafeArchive(f"path refused: {name}")
             if m.issym() or m.islnk():
                 continue
             target = os.path.join(dest, name)
             if not os.path.realpath(target).startswith(real + os.sep):
-                raise UnsafeArchive(f"chemin refusé : {name}")
+                raise UnsafeArchive(f"path refused: {name}")
             if m.isdir():
                 os.makedirs(target, exist_ok=True)
                 continue
@@ -141,8 +141,8 @@ def safe_extract(fileobj, dest, deadline=None, max_members=MAX_MEMBERS, max_byte
 
 
 def checkout(root, rev, owner_dir=None):
-    """Copie d'une révision exacte dans un dossier temporaire possédé
-    (supprimé en cas d'échec)."""
+    """Copy an exact revision into a temporary directory owned
+    by the process (removed on failure)."""
     sha = resolve(root, rev)
     tmp = tempfile.mkdtemp(prefix="repotopo-rev-", dir=owner_dir)
     proc = subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=root, stdout=subprocess.PIPE,
@@ -152,7 +152,7 @@ def checkout(root, rev, owner_dir=None):
         with proc.stdout:
             safe_extract(proc.stdout, tmp, deadline)
         if proc.wait(timeout=max(1, deadline - time.monotonic())) != 0:
-            raise UnsafeArchive("git archive a échoué")
+            raise UnsafeArchive("git archive failed")
     except BaseException:
         proc.kill()
         proc.wait()
@@ -162,7 +162,7 @@ def checkout(root, rev, owner_dir=None):
 
 
 def sweep(owner_dir=None, max_age=3600):
-    """Supprime les copies temporaires abandonnées (processus tué)."""
+    """Remove abandoned temporary copies (killed process)."""
     base = owner_dir or tempfile.gettempdir()
     now = time.time()
     for name in os.listdir(base) if os.path.isdir(base) else []:
@@ -206,6 +206,6 @@ def structure_diff(base, head):
 
 
 def cleanup(path):
-    """Supprime un dossier créé par `checkout` (préfixe vérifié)."""
+    """Remove a directory created by `checkout` (prefix checked)."""
     if path and os.path.basename(path).startswith("repotopo-rev-") and os.path.isdir(path) and not os.path.islink(path):
         shutil.rmtree(path, ignore_errors=True)
