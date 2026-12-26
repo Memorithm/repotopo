@@ -314,7 +314,11 @@ def extract(root, metadata=None):
     if not meta:
         return None
     ws_names = {p["name"] for p in meta["packages"]}
-    rel = lambda p: os.path.relpath(p, root)  # noqa: E731
+
+    def rel(path):
+        # Workflow literals, Git paths and the repository inventory use "/".
+        return os.path.relpath(path, root).replace(os.sep, "/")
+
     crates, targets = {}, []
     lib_dirs = {}
     texts = {}        # (crate, mod) -> [(rel, stripped, prod, test, Lines)]
