@@ -47,6 +47,7 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--open", action="store_true", help="open the window in the default browser")
     sub.add_parser("mcp", help="MCP server on stdio")
+    sub.add_parser("studio-status", help="check the configured optional Studio executable")
     st = sub.add_parser("studio", help="open a saved report in explicitly configured standalone Studio (optional)")
     st.add_argument("report", help="local report.json")
     se = sub.add_parser("studio-export", help="export bounded Studio graph metadata from a local saved report")
@@ -89,6 +90,11 @@ def main(argv=None):
     elif args.cmd == "serve":
         from . import server
         server.serve(args.port, open_browser=args.open)
+    elif args.cmd == "studio-status":
+        from . import studio
+        available = studio.available()
+        print(json.dumps({"available": available}))
+        return 0 if available else 1
     elif args.cmd in ("studio", "studio-export"):
         from . import studio
         try:

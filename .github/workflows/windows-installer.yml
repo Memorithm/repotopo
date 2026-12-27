@@ -36,6 +36,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Parse optional Unreal build script and refuse missing engine (no UE build)
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path packaging/windows/build-unreal.ps1).Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          $missing = Join-Path $env:RUNNER_TEMP ("ue-not-installed-" + [guid]::NewGuid().ToString("N"))
+          $sha = (git rev-parse HEAD).Trim()
+          $refused = $false
+          try {
+            & ./packaging/windows/build-unreal.ps1 -EngineRoot $missing -ExpectedSourceSha $sha -PreflightOnly
+          } catch {
+            if ($_.Exception.Message -notmatch 'Required installed file missing: .*Build\.version') { throw }
+            $refused = $true
+          }
+          if (-not $refused -or (Test-Path $missing)) { throw 'Missing engine was not safely refused' }
+          Write-Host 'REPOTOPO_UNREAL_MISSING_ENGINE_REFUSED'
       - name: Assemble (pinned, checksummed downloads)
         shell: pwsh
         run: ./packaging/windows/build.ps1
