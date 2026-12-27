@@ -303,3 +303,7 @@ python3 -m unittest discover -s tests -v
 
 Licenses of the bundled libraries: `repotopo/vendor/LICENSES.txt`
 (Cytoscape.js, fCoSE, 3d-force-graph with three.js, MIT).
+
+## Optional RepoTopo Studio 3D (Unreal Engine 5.9)
+
+RepoTopo's existing browser and CLI remain the default and require no Unreal installation. An optional standalone native viewer project is provided as [source](studio/RepoTopoStudio/README.md). Build it separately with your own installed UE 5.9 and configure the exact packaged executable to enable the local Studio button. See [the bridge and build instructions](docs/STUDIO.md). The native prototype is not a live profiler; simulated pulses are distinct from saved runtime-receipt evidence.

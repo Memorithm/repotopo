@@ -47,6 +47,11 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--open", action="store_true", help="open the window in the default browser")
     sub.add_parser("mcp", help="MCP server on stdio")
+    st = sub.add_parser("studio", help="open a saved report in explicitly configured standalone Studio (optional)")
+    st.add_argument("report", help="local report.json")
+    se = sub.add_parser("studio-export", help="export bounded Studio graph metadata from a local saved report")
+    se.add_argument("report", help="local report.json")
+    se.add_argument("--out", required=True, help="new local manifest JSON file")
     rc = sub.add_parser("receipt", help="build an execution receipt")
     rcs = rc.add_subparsers(dest="rcmd", required=True)
     cl = rcs.add_parser("cargo-log", help="from `cargo test` output (which tests ran and passed)")
@@ -84,6 +89,18 @@ def main(argv=None):
     elif args.cmd == "serve":
         from . import server
         server.serve(args.port, open_browser=args.open)
+    elif args.cmd in ("studio", "studio-export"):
+        from . import studio
+        try:
+            if args.cmd == "studio-export":
+                digest = studio.export_manifest(args.report, args.out)
+                print(digest + "  " + args.out)
+            else:
+                proc = studio.launch(studio.read_report(args.report), wait=True)
+                return proc.returncode
+        except (studio.StudioError, OSError) as err:
+            _say(str(err))
+            return 1
     elif args.cmd == "mcp":
         from . import mcp
         mcp.main()

@@ -8,3 +8,12 @@ __pycache__/
 /packaging/windows/build/
 /packaging/windows/downloads/
 /dist/
+
+# Optional Studio generated engine assets and build products (source only)
+/studio/RepoTopoStudio/Content/Studio/
+/studio/RepoTopoStudio/Binaries/
+/studio/RepoTopoStudio/Intermediate/
+/studio/RepoTopoStudio/Saved/
+/studio/RepoTopoStudio/DerivedDataCache/
+/studio/RepoTopoStudio/.vs/
+/studio/RepoTopoStudio/*.sln
