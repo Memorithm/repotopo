@@ -228,6 +228,11 @@ def python(root, files):
                         "loc": _loc(text), "flags": sorted(set(re.findall(r"[\"'](--[a-z][a-z0-9-]{2,})[\"']", text))) if not is_test else [],
                         "uses": uses, "lang": "python", "launch": [f, "python -m " + dotted.removesuffix(".__main__")]})
 
+    # Console scripts are a separate executable entry from python -m package.
+    # Keep the declared command name stable; distinguish a same-name source
+    # target rather than silently collapsing two graph IDs and their evidence.
+    direct_targets = list(targets)
+    declared = set()
     # Entry points declared in pyproject.toml.
     for f in files:
         if os.path.basename(f) != "pyproject.toml":
@@ -241,8 +246,15 @@ def python(root, files):
             modpath = str(spec).split(":")[0]
             hit = resolve(modpath)
             if hit and hit[1]:
+                declared.add((hit[0], sname))
                 targets.append({"crate": hit[0], "kind": "bin", "name": sname, "path": f, "files": [f], "loc": 0,
                                 "flags": [], "uses": {hit[0]: [hit[1]]}, "lang": "python", "launch": [sname]})
+    for target in direct_targets:
+        if target["kind"] == "bin" and (target["crate"], target["name"]) in declared:
+            if os.path.basename(target["path"]) == "__main__.py":
+                target["name"] += ".__main__"
+            else:
+                target["name"] += "@" + target["path"]
     return {"crates": crates, "targets": targets}
 
 

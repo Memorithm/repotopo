@@ -114,3 +114,7 @@ described in the [native project README](../studio/RepoTopoStudio/README.md).
   palette appearance and FPS have **not** been physically verified. No engine
   binaries or proprietary assets are included in the RepoTopo installer.
 - The actual local CLI launched a purpose-built test double (not Unreal), which checked the complete real manifest, exact revision and filtered credential environment. Its temporary manifest was removed after exit.
+
+## Optional self-contained Windows edition
+
+See [RepoTopo-Unreal.exe owner-machine packaging and qualification](UNREAL-WINDOWS.md) for a separate, fully cooked-runtime installer. The standard installer remains classic-only; Windows packaging requires an installed Unreal 5.9 engine and actual smoke verification.

@@ -298,3 +298,5 @@ Licences des bibliothèques embarquées : `repotopo/vendor/LICENSES.txt`
 ## Studio 3D optionnel (Unreal Engine 5.9)
 
 RepoTopo conserve par défaut son interface navigateur et sa CLI, sans installation d’Unreal. Le [projet natif optionnel](studio/RepoTopoStudio/README.md) est livré en code source à compiler avec votre propre installation d’Unreal 5.9. Le bouton Studio est disponible uniquement après configuration de l’exécutable autonome. Voir [le raccord local et les instructions de compilation](docs/STUDIO.md). Les impulsions simulées ne sont pas des traces d’exécution réelles.
+
+Édition Windows facultative comprenant le Studio Unreal compilé : [construction et qualification de RepoTopo-Unreal.exe](docs/UNREAL-WINDOWS.md). Le téléchargement Latest classique reste indépendant. Aucun installateur Unreal n'est publié avant vérification effective du runtime empaqueté et installé.

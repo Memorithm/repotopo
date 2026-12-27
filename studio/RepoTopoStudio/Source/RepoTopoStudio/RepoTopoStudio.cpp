@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -199,11 +200,27 @@ ARepoTopoGraph::ARepoTopoGraph()
 void ARepoTopoGraph::BeginPlay()
 {
     Super::BeginPlay();
-    if (!ReadManifest()) return;
-    Layout();
-    if (!PopulateMeshes()) return;
-    UE_LOG(LogTemp, Display, TEXT("REPOTOPO_STUDIO_MANIFEST_READY nodes=%d edges=%d issues=%d palette=%s simulation_only=true"),
-        Nodes.Num(), Edges.Num(), IssueCount, bPaletteReady ? TEXT("generated") : TEXT("fallback"));
+    const bool bSmoke = FParse::Param(FCommandLine::Get(), TEXT("RepoTopoSmokeTest"));
+    const bool bRead = ReadManifest();
+    if (bRead) Layout();
+    const bool bReady = bRead && PopulateMeshes();
+    if (bReady)
+    {
+        UE_LOG(LogTemp, Display, TEXT("REPOTOPO_STUDIO_MANIFEST_READY nodes=%d edges=%d issues=%d palette=%s simulation_only=true"),
+            Nodes.Num(), Edges.Num(), IssueCount, bPaletteReady ? TEXT("generated") : TEXT("fallback"));
+    }
+    if (bSmoke)
+    {
+        // A cooked runtime smoke is not a GPU/render benchmark. Require the
+        // generated cooked palette and a nonempty real graph before success.
+        const bool bPassed = bReady && bPaletteReady && Nodes.Num() > 0 && Edges.Num() > 0;
+        if (bPassed)
+            UE_LOG(LogTemp, Display, TEXT("REPOTOPO_STUDIO_SMOKE_OK revision=%s nodes=%d edges=%d issues=%d"),
+                *Revision, Nodes.Num(), Edges.Num(), IssueCount);
+        else
+            UE_LOG(LogTemp, Error, TEXT("REPOTOPO_STUDIO_SMOKE_FAILED"));
+        FPlatformMisc::RequestExitWithStatus(false, static_cast<uint8>(bPassed ? 0 : 1), TEXT("RepoTopoStudioSmoke"));
+    }
 }
 
 bool ARepoTopoGraph::ReadManifest()
