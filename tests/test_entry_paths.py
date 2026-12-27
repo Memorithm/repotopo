@@ -39,6 +39,20 @@ class EntryPaths(unittest.TestCase):
             self.assertEqual(mods["entry"]["uses"], {"render": 1})
             self.assertFalse(mods["unused"]["uses"])
 
+    def test_python_module_and_console_script_do_not_share_target_id(self):
+        files = {"demo/__init__.py": "", "demo/__main__.py": "from .cli import main\nmain()",
+                 "demo/cli.py": "def main(): pass",
+                 "pyproject.toml": '[project.scripts]\ndemo = "demo.cli:main"\n'}
+        with tempfile.TemporaryDirectory() as root:
+            for name, contents in files.items():
+                path = Path(root, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(contents, encoding="utf-8")
+            targets = polyglot.python(root, sorted(files))["targets"]
+            self.assertEqual({t["name"] for t in targets}, {"demo", "demo.__main__"})
+            self.assertEqual({t["path"] for t in targets}, {"pyproject.toml", "demo/__main__.py"})
+            self.assertEqual({tuple(t["launch"]) for t in targets}, {("demo",), ("demo/__main__.py", "python -m demo")})
+
     def test_explicit_cargo_path_owns_only_its_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

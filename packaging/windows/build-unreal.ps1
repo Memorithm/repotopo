@@ -156,7 +156,7 @@ Require-File $inno
 if ((Get-Item -LiteralPath $inno).VersionInfo.ProductVersion -notmatch '^6\.') { throw 'Inno Setup 6 compiler required.' }
 if (-not $WorkRoot) { $WorkRoot = Join-Path $env:LOCALAPPDATA 'RepoTopo-UnrealBuild' }
 $work = Local-Path $WorkRoot
-if ($work.TrimEnd('\\') -ieq $repo.TrimEnd('\\') -or $work.StartsWith($repo.TrimEnd('\\') + '\\', [StringComparison]::OrdinalIgnoreCase)) {
+if ($work.TrimEnd('\') -ieq $repo.TrimEnd('\') -or $work.StartsWith($repo.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose a build workspace outside the source checkout.'
 }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repo "dist\unreal\$version" }
