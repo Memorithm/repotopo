@@ -15,7 +15,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import i18n, engine, fetch, render, store
+from . import i18n, engine, fetch, render, store, studio
 
 PKG = os.path.dirname(os.path.abspath(__file__))
 MAX_JOBS = 2
@@ -131,6 +131,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self._send(200, shell_page(), "text/html; charset=utf-8")
+        if path == "/api/studio/status":
+            return self._send(200, {"available": studio.available()})
         if path == "/api/reports":
             return self._send(200, engine.list_reports())
         m = re.fullmatch(r"/api/jobs/([0-9a-f]{12})", path)
@@ -153,7 +155,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # Render from the stored analysis, never rerun it or overwrite
                 # its original files/provenance. Older formats remain readable.
                 if m.group(2) == "index.html" and (b'id="exportHtml"' not in body
-                                                     or b'data-v="operation"' not in body):
+                                                     or b'data-v="operation"' not in body
+                                                     or (studio.available() and b'id="studioBtn"' not in body)):
                     try:
                         saved = engine.load_report(m.group(1))
                         if (isinstance(saved, dict) and isinstance(saved.get("provenance"), dict)
@@ -181,6 +184,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m:
             return self._send(200, {"cancelled": True}) if cancel(m.group(1)) else self._send(404, {"error": "unknown"})
         try:
+            m = re.fullmatch(r"/api/reports/(.+)/studio", path)
+            if m:
+                if origin != "http://" + (self.headers.get("Host") or ""):
+                    return self._send(403, {"error": "same-origin Studio launch required"})
+                if not engine.REPORT_ID.fullmatch(m.group(1)):
+                    return self._send(404, {"error": "unknown report"})
+                if not isinstance(body, dict) or set(body) != {"revision", "report_key"}:
+                    return self._send(400, {"error": "exact report identity required"})
+                report = studio.saved_report(m.group(1), body["revision"], body["report_key"])
+                studio.launch(report)
+                return self._send(202, {"opened": True})
             m = re.fullmatch(r"/api/reports/(.+)/(refresh|delete)", path)
             if m:
                 report_id, action = m.groups()
@@ -215,6 +229,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 fetch.parse_spec(body.get("head"))
                 job = _job("compare", {"base": body["base"], "head": body["head"]})
                 return self._send(202, {"job": job["id"]})
+        except studio.StudioBusy as err:
+            return self._send(409, {"error": str(err)})
         except QueueFull as err:
             return self._send(429, {"error": str(err)})
         except KeyError:
