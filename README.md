@@ -274,7 +274,11 @@ desktop qualification before they become selectable. See [language roadmap](docs
   stream checked. Large revisions have no fixed file/entry-count ceiling:
   the path inventory is indexed on disk, extraction checks available disk space
   and inodes, and a stalled archive producer is stopped. Explicit caller
-  budgets remain available. Failed snapshots are discarded. Graph construction
+  budgets remain available. Failed snapshots are discarded. Cross-process
+  lifetime leases protect active snapshots from age-based cleanup; an
+  abandoned leased snapshot can be reclaimed after its process exits. Legacy
+  unleased directories are left alone because their ownership is uncertain.
+  Graph construction
   and language parsers still depend on available memory; Studio report import
   has separate UI safety limits.
 - Repository names and references are validated (no option disguised as a

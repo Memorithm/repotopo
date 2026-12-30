@@ -1,9 +1,12 @@
 """Large repository admission and malformed archive regression tests."""
 import io
 import os
+import queue
 import subprocess
+import sys
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -113,6 +116,75 @@ class ArchiveSafety(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dest, mock.patch.object(tarfile.TarFile, "next", observed):
             self.assertEqual(history.safe_extract(io.BytesIO(data), dest), 50)
         self.assertLessEqual(max(lengths), 1)
+
+
+class SnapshotLeases(unittest.TestCase):
+    def test_long_running_checkout_survives_other_process_sweep_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.check_call(["git", "init", "-q", root])
+            with open(os.path.join(root, "fixture.txt"), "w", encoding="utf-8") as file:
+                file.write("lease fixture\n")
+            subprocess.check_call(["git", "-C", root, "add", "fixture.txt"])
+            subprocess.check_call(["git", "-C", root, "-c", "user.name=Lease test",
+                                   "-c", "user.email=lease@example.invalid",
+                                   "commit", "-qm", "snapshot"])
+            child = subprocess.Popen(
+                [sys.executable, "-c",
+                 "import os,sys,time; from repotopo import history; "
+                 "p=history.checkout(sys.argv[1], 'HEAD', owner_dir=sys.argv[1]); "
+                 "open(os.path.join(p, 'witness'), 'w').close(); "
+                 "old=time.time()-7200; os.utime(p,(old,old)); "
+                 "print(p,flush=True); sys.stdin.read()",
+                 root], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                ready = queue.Queue()
+                reader = threading.Thread(target=lambda: ready.put(child.stdout.readline().strip()), daemon=True)
+                reader.start()
+                path = ready.get(timeout=20)
+                self.assertTrue(path)
+                self.assertTrue(os.path.isfile(os.path.join(path, "witness")))
+                # The child has its own _active map and the snapshot is old.
+                # Neither the janitor nor an accidental cleanup may remove it.
+                history.sweep(root)
+                history.cleanup(path)
+                self.assertTrue(os.path.isfile(os.path.join(path, "witness")))
+                self.assertTrue(os.path.isfile(history._lease_path(path)))
+            finally:
+                child.kill()  # OS releases the lease on abrupt process death.
+                child.wait(timeout=10)
+                child.stdin.close()
+                child.stdout.close()
+            history.sweep(root)
+            self.assertFalse(os.path.exists(path))
+            self.assertFalse(os.path.exists(history._lease_path(path)))
+
+    def test_own_old_snapshot_and_lease_are_cleaned_explicitly(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = history._new_snapshot(root)
+            try:
+                old = time.time() - 7200
+                os.utime(path, (old, old))
+                history.sweep(root)
+                self.assertTrue(os.path.isdir(path))
+                self.assertFalse(os.path.exists(os.path.join(path, ".lease")))
+            finally:
+                history.cleanup(path)
+            self.assertFalse(os.path.exists(path))
+            self.assertFalse(os.path.exists(history._lease_path(path)))
+
+    def test_invalid_or_missing_lease_fails_closed(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = [os.path.join(root, "repotopo-rev-" + kind) for kind in ("legacy", "bad")]
+            for path in paths:
+                os.mkdir(path)
+                old = time.time() - 7200
+                os.utime(path, (old, old))
+            with open(history._lease_path(paths[1]), "wb") as lease:
+                lease.write(b"not a valid lease")
+            history.sweep(root)
+            for path in paths:
+                history.cleanup(path)
+                self.assertTrue(os.path.isdir(path))
 
 
 if __name__ == "__main__":
