@@ -36,6 +36,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Reject a published or stale version before building a pull request
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          python packaging/windows/check-release-version.py
+          if ($LASTEXITCODE -ne 0) { throw 'Release version preflight failed' }
       - name: Parse optional Unreal build script and refuse missing engine (no UE build)
         shell: pwsh
         run: |
