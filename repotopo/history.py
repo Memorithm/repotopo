@@ -5,6 +5,7 @@ import collections
 import contextlib
 import ntpath
 import sqlite3
+import stat
 import threading
 import datetime
 import os
@@ -93,7 +94,8 @@ class UnsafeArchive(Exception):
 
 MAX_IDLE_SECONDS = 300
 MAX_METADATA_BYTES = 1 << 20
-_active = set()
+_active = {}
+_LEASE_MAGIC = b"repotopo-revision-lease/v1\n"
 _active_lock = threading.Lock()
 
 
@@ -263,13 +265,108 @@ class _ProgressReader:
         return chunk
 
 
+def _lease_path(path):
+    # Sibling, not inside the snapshot: repository files cannot spoof it and
+    # the inventory/analysis never sees it.
+    return os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".lease")
+
+
+def _lock_lease(fd):
+    """Cross-process exclusive lock, released by the OS even after a crash."""
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _owned_regular(info):
+    return (stat.S_ISREG(info.st_mode) and
+            not getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0) and
+            (not hasattr(os, "geteuid") or info.st_uid == os.geteuid()))
+
+
+def _snapshot_info(path):
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    if (stat.S_ISDIR(info.st_mode) and
+            not getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0) and
+            (not hasattr(os, "geteuid") or info.st_uid == os.geteuid())):
+        return info
+    return None
+
+
+def _acquire_abandoned(path):
+    """Try a previously created, valid lease. Unknown/legacy or busy means
+    not safe to delete. Never create a lease during a sweep."""
+    lease = _lease_path(path)
+    fd = None
+    try:
+        info = os.lstat(lease)
+        if not _owned_regular(info) or info.st_size != len(_LEASE_MAGIC):
+            return None
+        fd = os.open(lease, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        opened = os.fstat(fd)
+        if (not _owned_regular(opened) or (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino) or
+                os.read(fd, len(_LEASE_MAGIC) + 1) != _LEASE_MAGIC):
+            return None
+        _lock_lease(fd)
+        acquired, fd = fd, None
+        return acquired
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _new_snapshot(owner_dir):
+    base = os.path.abspath(owner_dir or tempfile.gettempdir())
+    path = tempfile.mkdtemp(prefix="repotopo-rev-", dir=base)
+    fd = None
+    try:
+        fd = os.open(_lease_path(path), os.O_RDWR | os.O_CREAT | os.O_EXCL |
+                     getattr(os, "O_BINARY", 0), 0o600)
+        # Lock before publishing a valid magic marker. A sweeper cannot admit
+        # an incomplete lease even if the snapshot's age is adjusted.
+        os.write(fd, bytes(len(_LEASE_MAGIC)))
+        _lock_lease(fd)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, _LEASE_MAGIC)
+        with _active_lock:
+            _active[path] = fd
+        return path
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                os.unlink(_lease_path(path))
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+
+
+def _remove_snapshot(path, fd):
+    # Keep the lease locked throughout removal. On Windows the sibling lease
+    # itself cannot be removed before its handle is closed.
+    try:
+        if _snapshot_info(path) is not None:
+            shutil.rmtree(path, ignore_errors=True)
+    finally:
+        os.close(fd)
+        if not os.path.lexists(path):
+            with contextlib.suppress(OSError):
+                os.unlink(_lease_path(path))
+
+
 def checkout(root, rev, owner_dir=None):
     """Copy an exact revision; abort on producer inactivity or actual failure,
     with no wall-time limit for a repository that is making progress."""
     sha = resolve(root, rev)
-    with _active_lock:
-        tmp = tempfile.mkdtemp(prefix="repotopo-rev-", dir=owner_dir)
-        _active.add(tmp)
+    tmp = _new_snapshot(owner_dir)
     done = threading.Event()
     stalled = threading.Event()
     proc = watchdog = None
@@ -311,16 +408,24 @@ def checkout(root, rev, owner_dir=None):
 
 
 def sweep(owner_dir=None, max_age=3600):
-    """Remove abandoned temporary copies (killed process)."""
-    base = owner_dir or tempfile.gettempdir()
+    """Reclaim only old snapshots whose cross-process lease can be acquired.
+    Unleased copies from older versions are not safe to distinguish from live
+    old-version analyses and are left alone."""
+    base = os.path.abspath(owner_dir or tempfile.gettempdir())
     now = time.time()
     for name in os.listdir(base) if os.path.isdir(base) else []:
+        if not name.startswith("repotopo-rev-"):
+            continue
         path = os.path.join(base, name)
-        if name.startswith("repotopo-rev-"):
-            with _active_lock:
-                active = path in _active
-            if not active and now - os.path.getmtime(path) > max_age:
-                cleanup(path)
+        info = _snapshot_info(path)
+        if info is None or now - info.st_mtime <= max_age:
+            continue
+        with _active_lock:
+            if path in _active:
+                continue
+        fd = _acquire_abandoned(path)
+        if fd is not None:
+            _remove_snapshot(path, fd)
 
 
 def issue_diff(base_issues, head_issues):
@@ -362,8 +467,15 @@ def structure_diff(base, head):
 
 
 def cleanup(path):
-    """Remove a directory created by `checkout` (prefix checked)."""
-    if path and os.path.basename(path).startswith("repotopo-rev-") and os.path.isdir(path) and not os.path.islink(path):
-        with _active_lock:
-            _active.discard(path)
-        shutil.rmtree(path, ignore_errors=True)
+    """Remove a snapshot only while holding its valid lifetime lease."""
+    if not path:
+        return
+    path = os.path.abspath(path)
+    if not os.path.basename(path).startswith("repotopo-rev-"):
+        return
+    with _active_lock:
+        fd = _active.pop(path, None)
+    if fd is None:
+        fd = _acquire_abandoned(path)
+    if fd is not None:
+        _remove_snapshot(path, fd)
