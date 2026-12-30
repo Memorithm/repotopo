@@ -2,6 +2,10 @@
 diff between two revisions."""
 
 import collections
+import contextlib
+import ntpath
+import sqlite3
+import threading
 import datetime
 import os
 import shutil
@@ -87,9 +91,10 @@ class UnsafeArchive(Exception):
     pass
 
 
-MAX_MEMBERS = 80_000
-MAX_BYTES = 1_500_000_000
-MAX_SECONDS = 300
+MAX_IDLE_SECONDS = 300
+MAX_METADATA_BYTES = 1 << 20
+_active = set()
+_active_lock = threading.Lock()
 
 
 def resolve(root, rev):
@@ -99,74 +104,209 @@ def resolve(root, rev):
     return git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").strip()
 
 
-def safe_extract(fileobj, dest, deadline=None, max_members=MAX_MEMBERS, max_bytes=MAX_BYTES):
-    """Stream-extract a tar archive into `dest`. Ignores links and
-    special files; rejects absolute or parent-relative paths; caps the number
-    of entries, the bytes and the duration."""
-    deadline = deadline or (time.monotonic() + MAX_SECONDS)
-    real = os.path.realpath(dest)
+class _StrictTarInfo(tarfile.TarInfo):
+    """Do not accept a broken or missing end marker as a complete stream."""
+
+    @classmethod
+    def fromtarfile(cls, archive):
+        try:
+            return super().fromtarfile(archive)
+        except tarfile.EOFHeaderError:
+            if archive.fileobj.read(tarfile.BLOCKSIZE) != bytes(tarfile.BLOCKSIZE):
+                raise tarfile.ReadError("missing second end-of-archive block") from None
+            raise
+        except tarfile.HeaderError as err:
+            raise tarfile.ReadError(str(err)) from err
+
+    def _proc_member(self, archive):
+        if self.type in (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                         tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK):
+            if not 0 <= self.size <= MAX_METADATA_BYTES:
+                raise tarfile.ReadError("oversized archive metadata record")
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            raise tarfile.ReadError("sparse archives are not supported")
+        return super()._proc_member(archive)
+
+    def _proc_gnusparse_00(self, *args):
+        raise tarfile.ReadError("sparse archives are not supported")
+
+    _proc_gnusparse_01 = _proc_gnusparse_00
+    _proc_gnusparse_10 = _proc_gnusparse_00
+
+
+def _check_deadline(deadline):
+    if deadline is not None and time.monotonic() > deadline:
+        raise UnsafeArchive("extraction deadline exceeded")
+
+
+def _check_space(dest, size=0):
+    """Admit on actual filesystem capacity, not archive cardinality."""
+    if hasattr(os, "statvfs"):
+        v = os.statvfs(dest)
+        block = v.f_frsize or v.f_bsize
+        if size > v.f_bavail * block or (v.f_files and not v.f_favail):
+            raise UnsafeArchive("insufficient free disk space or inodes")
+    elif size > shutil.disk_usage(dest).free:
+        raise UnsafeArchive("insufficient free disk space")
+
+
+def _path_parts(member):
+    name = member.name
+    if member.isdir():
+        name = name.rstrip("/")
+    parts = name.split("/")
+    if ("\\" in name or ntpath.splitdrive(name)[0] or
+            any(p in ("", ".", "..") or "\x00" in p for p in parts)):
+        raise UnsafeArchive(f"path refused: {member.name}")
+    if os.name == "nt" and any(":" in p or p.endswith((".", " ")) or
+                              p.split(".")[0].upper() in
+                              {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                               *(f"LPT{i}" for i in range(1, 10))} for p in parts):
+        raise UnsafeArchive(f"path refused: {member.name}")
+    return parts
+
+
+def _directory(dest, parts):
+    path = dest
+    for part in parts:
+        path = os.path.join(path, part)
+        if os.path.lexists(path):
+            if os.path.islink(path) or not os.path.isdir(path) or (
+                    hasattr(os.path, "isjunction") and os.path.isjunction(path)):
+                raise UnsafeArchive(f"unsafe directory: {path}")
+        else:
+            _check_space(dest)
+            os.mkdir(path)
+    return path
+
+
+def safe_extract(fileobj, dest, deadline=None, max_members=None, max_bytes=None):
+    """Stream plain Git tar, with optional caller budgets and a disk-backed
+    duplicate ledger. Links/special files are never materialized. An invalid
+    stream is not a valid snapshot; checkout always discards it on failure."""
+    dest = os.path.abspath(dest)
+    if os.path.islink(dest) or not os.path.isdir(dest):
+        raise UnsafeArchive("unsafe extraction destination")
     members = total = 0
-    with tarfile.open(fileobj=fileobj, mode="r|") as tar:
-        for m in tar:
-            members += 1
-            if members > max_members:
-                raise UnsafeArchive(f"more than {max_members} entries")
-            if time.monotonic() > deadline:
-                raise UnsafeArchive("extraction took too long")
-            name = m.name
-            if name.startswith("/") or ".." in name.replace("\\", "/").split("/"):
-                raise UnsafeArchive(f"path refused: {name}")
-            if m.issym() or m.islnk():
-                continue
-            target = os.path.join(dest, name)
-            if not os.path.realpath(target).startswith(real + os.sep):
-                raise UnsafeArchive(f"path refused: {name}")
-            if m.isdir():
-                os.makedirs(target, exist_ok=True)
-                continue
-            if not m.isfile():
-                continue
-            total += m.size
-            if total > max_bytes:
-                raise UnsafeArchive(f"plus de {max_bytes} octets")
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            src = tar.extractfile(m)
-            with open(target, "wb") as out:
-                while True:
-                    chunk = src.read(1 << 20)
-                    if not chunk:
-                        break
-                    out.write(chunk)
+    try:
+        # Keep bookkeeping outside the repository snapshot and MMU cache small.
+        with tempfile.TemporaryDirectory(prefix="repotopo-archive-", dir=os.path.dirname(dest)) as work:
+            with contextlib.closing(sqlite3.connect(os.path.join(work, "paths.db"))) as paths:
+                paths.execute("PRAGMA cache_size=-512")
+                paths.execute("CREATE TABLE paths (name BLOB PRIMARY KEY) WITHOUT ROWID")
+                with tarfile.open(fileobj=fileobj, mode="r|", tarinfo=_StrictTarInfo) as tar:
+                    while True:
+                        _check_deadline(deadline)
+                        m = tar.next()
+                        # Python 3.11/3.12 TarFile.next retains each TarInfo even
+                        # in stream mode. We never perform random member access.
+                        tar.members.clear()
+                        if m is None:
+                            break
+                        members += 1
+                        if max_members is not None and members > max_members:
+                            raise UnsafeArchive(f"more than {max_members} entries")
+                        parts = _path_parts(m)
+                        key = os.fsencode(os.path.normcase(os.path.join(*parts)))
+                        try:
+                            paths.execute("INSERT INTO paths VALUES (?)", (key,))
+                        except sqlite3.IntegrityError as err:
+                            raise UnsafeArchive(f"duplicate archive entry: {m.name}") from err
+                        if members % 1024 == 0:
+                            paths.commit()
+                        if m.size < 0:
+                            raise UnsafeArchive("negative archive entry size")
+                        if m.isdir():
+                            _directory(dest, parts)
+                            continue
+                        if not m.isfile():
+                            continue
+                        total += m.size
+                        if max_bytes is not None and total > max_bytes:
+                            raise UnsafeArchive(f"more than {max_bytes} bytes")
+                        _check_space(dest, m.size)
+                        base = _directory(dest, parts[:-1])
+                        target = os.path.join(base, parts[-1])
+                        # Exclusive creation also rejects filesystem-specific
+                        # aliases that the normalized path ledger cannot see.
+                        with tar.extractfile(m) as src, open(target, "xb") as out:
+                            remaining = m.size
+                            while remaining:
+                                _check_deadline(deadline)
+                                chunk = src.read(min(1 << 20, remaining))
+                                if not chunk:
+                                    raise UnsafeArchive("truncated archive entry")
+                                out.write(chunk)
+                                remaining -= len(chunk)
+                    # Verify the full stream, including Git's record padding.
+                    while True:
+                        _check_deadline(deadline)
+                        chunk = tar.fileobj.read(1 << 20)
+                        if not chunk:
+                            break
+                        if chunk.strip(b"\0"):
+                            raise UnsafeArchive("nonzero data after archive end")
+    except (OSError, sqlite3.Error, tarfile.TarError, MemoryError, RecursionError) as err:
+        raise UnsafeArchive(f"archive failed: {err}") from err
     return members
 
 
+class _ProgressReader:
+    def __init__(self, source):
+        self.source = source
+        self.last = time.monotonic()
+
+    def read(self, size):
+        chunk = self.source.read(size)
+        if chunk:
+            self.last = time.monotonic()
+        return chunk
+
+
 def checkout(root, rev, owner_dir=None):
-    """Copy an exact revision into a temporary directory owned
-    by the process (removed on failure)."""
+    """Copy an exact revision; abort on producer inactivity or actual failure,
+    with no wall-time limit for a repository that is making progress."""
     sha = resolve(root, rev)
-    tmp = tempfile.mkdtemp(prefix="repotopo-rev-", dir=owner_dir)
-    err = tempfile.TemporaryFile()
-    proc = subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=root, stdout=subprocess.PIPE, stderr=err)
-    deadline = time.monotonic() + MAX_SECONDS
+    with _active_lock:
+        tmp = tempfile.mkdtemp(prefix="repotopo-rev-", dir=owner_dir)
+        _active.add(tmp)
+    done = threading.Event()
+    stalled = threading.Event()
+    proc = watchdog = None
     try:
-        with proc.stdout:
-            safe_extract(proc.stdout, tmp, deadline)
-            # The tar reader stops at the end-of-archive marker, but git still writes the
-            # padding of the last record: drain it, or git fails on a closed pipe (Windows
-            # pipes are too small to absorb it).
-            while proc.stdout.read(1 << 16):
-                if time.monotonic() > deadline:
-                    raise UnsafeArchive("extraction took too long")
-        if proc.wait(timeout=max(1, deadline - time.monotonic())) != 0:
-            err.seek(0)
-            raise UnsafeArchive("git archive failed: " + err.read(2000).decode("utf-8", "replace").strip())
-    except BaseException:
-        proc.kill()
-        proc.wait()
+        with tempfile.TemporaryFile() as err:
+            proc = subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=root,
+                                    stdout=subprocess.PIPE, stderr=err)
+            with proc.stdout:
+                reader = _ProgressReader(proc.stdout)
+
+                def monitor():
+                    while not done.wait(1):
+                        if time.monotonic() - reader.last > MAX_IDLE_SECONDS:
+                            stalled.set()
+                            proc.kill()
+                            break
+
+                watchdog = threading.Thread(target=monitor, daemon=True)
+                watchdog.start()
+                safe_extract(reader, tmp)
+            if proc.wait(timeout=MAX_IDLE_SECONDS) != 0:
+                err.seek(0)
+                raise UnsafeArchive("git archive failed: " + err.read(2000).decode("utf-8", "replace").strip())
+        if stalled.is_set():
+            raise UnsafeArchive("git archive stalled")
+    except BaseException as err:
+        if proc is not None:
+            proc.kill()
+            proc.wait()
         cleanup(tmp)
+        if stalled.is_set():
+            raise UnsafeArchive("git archive stalled") from err
         raise
     finally:
-        err.close()
+        done.set()
+        if watchdog is not None:
+            watchdog.join()
     return tmp
 
 
@@ -176,8 +316,11 @@ def sweep(owner_dir=None, max_age=3600):
     now = time.time()
     for name in os.listdir(base) if os.path.isdir(base) else []:
         path = os.path.join(base, name)
-        if name.startswith("repotopo-rev-") and now - os.path.getmtime(path) > max_age:
-            cleanup(path)
+        if name.startswith("repotopo-rev-"):
+            with _active_lock:
+                active = path in _active
+            if not active and now - os.path.getmtime(path) > max_age:
+                cleanup(path)
 
 
 def issue_diff(base_issues, head_issues):
@@ -221,4 +364,6 @@ def structure_diff(base, head):
 def cleanup(path):
     """Remove a directory created by `checkout` (prefix checked)."""
     if path and os.path.basename(path).startswith("repotopo-rev-") and os.path.isdir(path) and not os.path.islink(path):
+        with _active_lock:
+            _active.discard(path)
         shutil.rmtree(path, ignore_errors=True)

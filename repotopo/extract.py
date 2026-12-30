@@ -5,7 +5,7 @@ import os
 import re
 
 from . import polyglot, rust
-from .walk import iter_files, read_text
+from .walk import FileInventory, read_text
 
 DOC_CITE = re.compile(r"(?<![\w/.:-])((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.(?:rs|sh|py|toml|go|ts|tsx|js|mjs))\b")
 WHOLE_TESTS = {
@@ -77,7 +77,11 @@ def mark_facades(root, raw, max_loc=8):
 
 def extract(root, max_files=None):
     root = os.path.abspath(root)
-    files = iter_files(root, max_files) if max_files else iter_files(root)
+    with FileInventory(root, max_files) as files:
+        return _extract(root, files)
+
+
+def _extract(root, files):
     raw = _empty()
     if os.path.exists(os.path.join(root, "Cargo.toml")):
         try:

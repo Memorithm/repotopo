@@ -270,8 +270,13 @@ desktop qualification before they become selectable. See [language roadmap](docs
 - Web server on `127.0.0.1` only; POST requests need the `X-Repotopo` header
   and a local origin; the host is checked (DNS rebinding protection).
 - Revisions are extracted with `git archive` as a stream: links and special
-  files skipped, climbing paths refused, entries, bytes and duration bounded,
-  temporary folder removed on failure.
+  files skipped, unsafe and duplicate paths refused, and the complete tar
+  stream checked. Large revisions have no fixed file/entry-count ceiling:
+  the path inventory is indexed on disk, extraction checks available disk space
+  and inodes, and a stalled archive producer is stopped. Explicit caller
+  budgets remain available. Failed snapshots are discarded. Graph construction
+  and language parsers still depend on available memory; Studio report import
+  has separate UI safety limits.
 - Repository names and references are validated (no option disguised as a
   revision).
 

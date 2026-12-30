@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 import tomllib
 import json
 
-from .walk import iter_files, read_text
+from .walk import FileInventory, read_text
 
 MAX_DOC_BYTES = 256_000
 MAX_IMAGE_BYTES = 512_000
@@ -125,13 +125,17 @@ def _artifacts(root, files):
 
 
 def collect(root):
-    files = set(iter_files(root))
+    with FileInventory(root) as files:
+        return _collect(root, files)
+
+
+def _collect(root, files):
     result = {"schema": "repotopo.product-preview/v1", "documents": [], "examples": [],
               "images": [], "descriptions": [], "artifacts": _artifacts(root, files)}
     seen = set()
     docs = sorted(f for f in files if "/" not in f and re.fullmatch(r"readme(?:\.[a-z0-9_-]+)?\.(?:md|markdown|txt)", f, re.I))[:4]
     # Also support a README with no extension.
-    docs += [f for f in sorted(files) if f.lower() == "readme" and f not in docs][:1]
+    docs += [f for f in sorted(f for f in files if f.lower() == "readme") if f not in docs][:1]
     for f in docs:
         text = read_text(os.path.join(root, f), limit=MAX_DOC_BYTES)
         if not text:
