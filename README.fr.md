@@ -281,7 +281,11 @@ analyse en cours.
 ## Maintenance des versions
 
 Incrémenter `repotopo.__version__` pour toute révision de main modifiant
-l’installateur. Une version publiée n’est jamais écrasée. Le workflow Windows
+l’installateur. Une version publiée n’est jamais écrasée. Avant la construction,
+les PR qui modifient l’installateur vérifient que leur version dépasse les tags
+stables publiés et la version actuelle de main. La publication contrôle encore
+le commit exact et le tag immuable ; les PR concurrentes ne réservent pas de tag.
+Le workflow Windows
 publie uniquement sur main après qualification ; une exécution manuelle sur
 main avec `release: true` permet de reprendre une publication manquée.
 Les artefacts de PR servent aux tests CI, pas à la distribution.

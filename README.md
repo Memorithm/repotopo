@@ -300,7 +300,10 @@ atomic (temporary folder then swap), locked, with private permissions
 ## Release maintenance
 
 Increment `repotopo.__version__` for every installer-changing main revision. A
-published version is never overwritten. The Windows workflow publishes only on
+published version is never overwritten. Installer-changing pull requests check
+that the proposed version exceeds published stable tags and the current main
+version before building. Publication still rechecks the exact main commit and
+immutable tag; concurrent candidates do not reserve tags. The Windows workflow publishes only on
 main after qualification; a manual main run with `release: true` can recover a
 missed publication. PR artifacts are for CI testing only, not distribution.
 
